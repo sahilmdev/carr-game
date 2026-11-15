@@ -69,7 +69,7 @@ export function shortcutRisk(root: THREE.Group, main: Circuit, world: World, onF
       // swing the short way round
       while (along - inward > Math.PI) along -= Math.PI * 2
       while (along - inward < -Math.PI) along += Math.PI * 2
-      const solid: Solid = { x: pivot.x, z: pivot.z, r: len / 2 + 1, hx: len / 2, hz: 0.45, cos: 1, sin: 0, top: pivot.y + 1.6, floor: pivot.y - 1.5, bounce: 7 }
+      const solid: Solid = { x: pivot.x, z: pivot.z, r: len / 2 + 1, hx: len / 2, hz: 0.8, cos: 1, sin: 0, top: pivot.y + 2.2, floor: pivot.y - 2.5, bounce: 9 }
       world.movers.push(solid)
       const phase = placed * 1.7
       onFrame((f) => {

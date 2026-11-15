@@ -266,9 +266,10 @@ export const sky: TrackDef = {
     roots(k)
 
     const land = (_x: number, _z: number, y: number) => y > 30
-    forest(k, 'oak', d.spots(110, 8, 90, { clear: 9, test: land }), { scale: [0.65, 1.05], tints: [0xd8ecb0, 0xc8e4a0, 0xe4f0bc] })
-    forest(k, 'pine', d.spots(70, 10, 100, { clear: 8, test: land }), { scale: [0.6, 1], tints: [0xdce8d0, 0xd0e0c4] })
-    forest(k, 'cherry', d.spots(40, 8, 60, { clear: 9, test: land }), { scale: [0.8, 1.2], tints: [0xffffff, 0xffe8f0] })
+    // green woods all over the islands (no pink blossom here)
+    forest(k, 'oak', d.spots(320, 7, 100, { clear: 7, test: land }), { scale: [0.65, 1.1], tints: [0xd8ecb0, 0xc8e4a0, 0xe4f0bc] })
+    forest(k, 'pine', d.spots(200, 9, 110, { clear: 7, test: land }), { scale: [0.6, 1.05], tints: [0xdce8d0, 0xd0e0c4] })
+    forest(k, 'rainforest', d.spots(90, 10, 90, { clear: 9, test: land }), { scale: [0.6, 0.95], tints: [0xc8e0a8, 0xb8d898] })
     // the far islands are wooded too
     for (const s of ISLES.slice(4)) {
       const list: THREE.Vector3[] = []

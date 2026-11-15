@@ -47,8 +47,8 @@ const POINTS: TrackPoint[] = [
   [310, 124, 150, { pad: 0 }],
   [260, 116, 240, { bank: 6 }],
   [320, 108, 330],
-  [430, 100, 360], // 17: the forest trail rejoins
-  [530, 92, 330, { bank: 6 }],
+  [430, 100, 360],
+  [530, 92, 330, { bank: 6 }], // 18: the forest trail rejoins
   [600, 84, 400],
   [580, 74, 500, { items: true }],
   [480, 64, 560],
@@ -69,13 +69,16 @@ const POINTS: TrackPoint[] = [
 const BRANCHES = [
   {
     // the forest trail: packed snow between the firs, a creek to jump. Shorter, slower going.
-    name: 'Forest trail', from: 13, to: 17, odds: 0.4,
+    // it comes back in alongside the main road, heading the same way (it used
+    // to meet it nearly head-on and leave you facing backwards)
+    name: 'Forest trail', from: 13, to: 18, odds: 0.4,
     points: [
       [418, 126, 172, { deck: 'dirt', rail: '', w: 15 }],
       [436, 120, 222, { deck: 'dirt', rail: '', w: 15 }],
       [442, 121, 246, { deck: 'dirt', rail: '', w: 15, gap: true }],
       [448, 113, 272, { deck: 'dirt', rail: '', w: 15 }],
-      [450, 106, 318, { deck: 'dirt', rail: '', w: 15 }],
+      [470, 104, 298, { deck: 'dirt', rail: '', w: 15 }],
+      [500, 97, 314, { deck: 'dirt', rail: '', w: 16 }],
     ] as TrackPoint[],
   },
   {

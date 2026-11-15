@@ -153,6 +153,10 @@ export function drift(k: BuildKit, count: number, color: number, size: number, f
   const paths = k.circuit ? k.circuit.all : []
   const covered = (c: THREE.Vector3): boolean => paths.some((p) => (p.near(c.x, c.z) ?? []).some((j) => p.tunnel[j] && c.y < p.samples[j]!.y + 9 && Math.hypot(p.samples[j]!.x - c.x, p.samples[j]!.z - c.z) < p.widths[j]! / 2 + 6))
   const mat = m.material as THREE.PointsMaterial
+  if (streak) {
+    rainUpgrade(k, m, count, fall, color, covered)
+    return m
+  }
   k.onFrame((f) => {
     if (!m.visible) return
     const c = f.camera.position
@@ -560,4 +564,184 @@ export function twistDress(k: BuildKit, color: THREE.Color): void {
   const mat = new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(2.2), toneMapped: false, vertexColors: true })
   if (!rails.empty) { const m = new THREE.Mesh(rails.build(), mat); m.userData['keep'] = true; k.root.add(m) }
   if (!hoops.empty) { const m = new THREE.Mesh(hoops.build(), mat); m.userData['keep'] = true; k.root.add(m) }
+}
+
+/**
+ * Water lying on the road: a sheet laid along it (following its bends, slope
+ * and bank), with soft ragged edges, not a round disc. From sample `i` for
+ * `n` samples, centred `lat` metres off the middle, `half` metres each side.
+ */
+export function puddleMaterial(color: number, opacity: number): THREE.MeshStandardMaterial {
+  const edge = canvasTexture(128, 128, (g, W, H) => {
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H)
+    // a ragged blob filling most of the sheet, soft all round
+    for (let q = 0; q < 70; q++) {
+      const x = W * (0.15 + Math.random() * 0.7), y = H * (0.1 + Math.random() * 0.8), r = 14 + Math.random() * 26
+      const gr = g.createRadialGradient(x, y, 0, x, y, r)
+      gr.addColorStop(0, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)')
+      g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2)
+    }
+  })
+  return new THREE.MeshStandardMaterial({ color, alphaMap: edge, transparent: true, opacity, roughness: 0.05, metalness: 0.15, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: THREE.DoubleSide })
+}
+export function roadWater(k: BuildKit, c: Circuit, i: number, n: number, lat: number, half: number, mat: THREE.Material): THREE.Mesh {
+  const pos: number[] = [], uv: number[] = [], idx: number[] = []
+  const v = new THREE.Vector3()
+  const i0 = Math.max(0, i - Math.floor(n / 2)), i1 = Math.min(c.count - 1, i0 + n)
+  for (let j = i0; j <= i1; j++) {
+    const h = Math.min(half, c.widths[j]! / 2 - 0.3)
+    for (const s of [-1, 1]) {
+      const l = THREE.MathUtils.clamp(lat + s * h, -c.widths[j]! / 2 + 0.2, c.widths[j]! / 2 - 0.2)
+      c.at(j, l, 0.06, v)
+      pos.push(v.x, v.y + c.lift(j, l), v.z)
+      uv.push(s < 0 ? 0 : 1, (j - i0) / Math.max(1, i1 - i0))
+    }
+    if (j > i0) { const a = (j - i0 - 1) * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3) }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  g.setIndex(idx)
+  g.computeVertexNormals()
+  const m = new THREE.Mesh(g, mat)
+  m.renderOrder = 1
+  // lies on the road on purpose: the road clean-up leaves it be
+  m.userData['keep'] = true
+  k.root.add(m)
+  return m
+}
+
+
+/**
+ * Rain, done properly. The streaks are lines along each drop's motion as the
+ * camera sees it: they slant with the wind and stretch and tilt towards you
+ * as you drive into them. Splashes pop on the road round you, and drops land
+ * on the "lens" and run down the screen. The Points object handed back is
+ * only the switch: tracks turn it on and off and set its opacity and size,
+ * and the real rain follows.
+ */
+function rainUpgrade(k: BuildKit, m: THREE.Points, count0: number, fall: number, color: number, covered: (c: THREE.Vector3) => boolean): void {
+  const pm = m.material as THREE.PointsMaterial
+  const count = Math.round(count0 * 2.6)
+  const seed = new Float32Array(count * 3)
+  for (let i = 0; i < count; i++) seed.set([Math.random() * 80 - 40, Math.random() * 36, Math.random() * 80 - 40], i * 3)
+  const lp = new Float32Array(count * 6)
+  const lg = new THREE.BufferGeometry()
+  lg.setAttribute('position', new THREE.BufferAttribute(lp, 3))
+  const lm = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false })
+  const lines = new THREE.LineSegments(lg, lm)
+  lines.frustumCulled = false
+  k.root.add(lines)
+  // the points themselves never draw: the lines are the rain
+  ;(m.geometry.getAttribute('position') as THREE.BufferAttribute).array.fill(-1e5)
+  // splashes on the road: small rings that spread and fade
+  const ring = canvasTexture(64, 64, (g, W, H) => {
+    g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 3
+    g.beginPath(); g.ellipse(W / 2, H / 2, W * 0.4, H * 0.4, 0, 0, 6.3); g.stroke()
+  })
+  const SPL = 70
+  const splash = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: ring, color: 0xdfe8f0, transparent: true, opacity: 0.3, depthWrite: false }), SPL)
+  splash.frustumCulled = false
+  k.root.add(splash)
+  const sAge = new Float32Array(SPL).fill(9), sPos = new Float32Array(SPL * 3)
+  const dmy = new THREE.Object3D()
+  const last = new THREE.Vector3(), vel = new THREE.Vector3()
+  let have = false
+  const main = k.circuit
+  k.onFrame((f) => {
+    const on = m.visible && !covered(f.camera.position)
+    lines.visible = splash.visible = on
+    lensRain(on ? Math.min(1, pm.opacity * 1.1) : 0)
+    if (!on) { have = false; return }
+    const c = f.camera.position
+    if (have && f.dt > 0) vel.copy(c).sub(last).divideScalar(f.dt)
+    last.copy(c); have = true
+    const wind = k.world ? k.world.wind : { x: 0, z: 0 }
+    // the streak as the camera sees it: fall, wind, minus your own motion
+    const sx = (wind.x * 3 - vel.x) * 0.035, sy = -fall * 0.035 - vel.y * 0.02, sz = (wind.z * 3 - vel.z) * 0.035
+    const full = Math.max(1e-3, Math.hypot(sx, sy, sz)), k2 = Math.min(3.2, full) / full
+    lm.opacity = pm.opacity * 0.7
+    for (let i = 0; i < count; i++) {
+      const o = i * 3, q = i * 6
+      const y = ((seed[o + 1]! - f.time * fall) % 36 + 36) % 36
+      // drops wrap in a box round the camera, carried along by the wind
+      const x = c.x + ((seed[o]! + wind.x * f.time * 0.5) % 80 + 120) % 80 - 40
+      const z = c.z + ((seed[o + 2]! + wind.z * f.time * 0.5) % 80 + 120) % 80 - 40
+      const yy = c.y - 8 + y
+      lp[q] = x; lp[q + 1] = yy; lp[q + 2] = z
+      lp[q + 3] = x - sx * k2; lp[q + 4] = yy - sy * k2; lp[q + 5] = z - sz * k2
+    }
+    lg.getAttribute('position').needsUpdate = true
+    // splashes: a few new ones on the road round the camera every frame
+    if (main) {
+      const near = main.near(c.x, c.z)
+      for (let n = 0; n < 4 && near && near.length; n++) {
+        let slot = 0
+        for (let q = 1; q < SPL; q++) if (sAge[q]! > sAge[slot]!) slot = q
+        if (sAge[slot]! < 0.35) break
+        const j = near[Math.floor(Math.random() * near.length)]!
+        if (main.tunnel[j] || main.gap[j]) continue
+        const lat = (Math.random() - 0.5) * main.widths[j]!
+        const pt = main.samples[j]!, rt = main.rights[j]!
+        sPos.set([pt.x + rt.x * lat + (Math.random() - 0.5) * 6, pt.y + 0.06, pt.z + rt.z * lat + (Math.random() - 0.5) * 6], slot * 3)
+        sAge[slot] = 0
+      }
+    }
+    for (let q = 0; q < SPL; q++) {
+      sAge[q] = sAge[q]! + f.dt
+      const a = sAge[q]!
+      dmy.position.set(sPos[q * 3]!, sPos[q * 3 + 1]!, sPos[q * 3 + 2]!)
+      dmy.scale.setScalar(a < 0.35 ? 0.15 + a * 1.9 : 0)
+      dmy.updateMatrix()
+      splash.setMatrixAt(q, dmy.matrix)
+    }
+    splash.instanceMatrix.needsUpdate = true
+  })
+}
+
+/** Drops on the camera lens: a canvas over the game, drawn only while it rains. */
+interface Lens { cv: HTMLCanvasElement; g: CanvasRenderingContext2D; drops: { x: number; y: number; r: number; v: number; life: number }[]; want: number; level: number; at: number }
+let lens: Lens | null = null
+function lensRain(amount: number): void {
+  if (!lens) {
+    const cv = document.createElement('canvas')
+    cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:4;opacity:0'
+    document.body.appendChild(cv)
+    const L: Lens = { cv, g: cv.getContext('2d')!, drops: [], want: 0, level: 0, at: 0 }
+    lens = L
+    const tick = () => {
+      // rain stops being reported (left the track, in a tunnel): the lens dries off
+      if (performance.now() - L.at > 250) L.want = 0
+      L.level += (L.want - L.level) * 0.05
+      L.cv.style.opacity = String(Math.min(1, L.level * 1.4))
+      if (L.level > 0.01) drawLens(L)
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }
+  lens.want = amount
+  if (amount > 0) lens.at = performance.now()
+}
+function drawLens(L: Lens): void {
+  const W = Math.round(innerWidth / 2), H = Math.round(innerHeight / 2)
+  if (L.cv.width !== W || L.cv.height !== H) { L.cv.width = W; L.cv.height = H }
+  const g = L.g
+  g.clearRect(0, 0, W, H)
+  if (L.drops.length < 70 * L.level && Math.random() < 0.6) L.drops.push({ x: Math.random() * W, y: Math.random() * H * 0.8, r: 2 + Math.random() * 7, v: 0, life: 3 + Math.random() * 4 })
+  for (const d of L.drops) {
+    d.life -= 1 / 60
+    // the bigger drops start to run down the glass
+    if (d.r > 5.5) d.v = Math.min(3, d.v + 0.04)
+    d.y += d.v
+    const gr = g.createRadialGradient(d.x - d.r * 0.3, d.y - d.r * 0.3, 0, d.x, d.y, d.r)
+    gr.addColorStop(0, 'rgba(255,255,255,0.55)')
+    gr.addColorStop(0.5, 'rgba(200,215,230,0.18)')
+    gr.addColorStop(1, 'rgba(120,140,160,0.25)')
+    g.globalAlpha = Math.min(1, Math.max(0, d.life))
+    g.fillStyle = gr
+    g.beginPath(); g.ellipse(d.x, d.y, d.r * 0.85, d.r, 0, 0, 6.3); g.fill()
+    if (d.v > 0) { g.globalAlpha *= 0.35; g.fillRect(d.x - 0.6, d.y - d.r * 4, 1.2, d.r * 3) }
+  }
+  g.globalAlpha = 1
+  L.drops = L.drops.filter((d) => d.life > 0 && d.y < H + 20)
 }

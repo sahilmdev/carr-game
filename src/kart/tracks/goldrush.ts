@@ -211,6 +211,7 @@ export const goldrush: TrackDef = {
     k.onFrame((f) => {
       const last = f.totalLaps > 1 && f.lap >= f.totalLaps
       train(last ? 40 : 32, f.dt, f.time, f.player)
+      k.loop('train', (k.root.userData['trainLoud'] as number) ?? 0)
       carts(f.lap >= 2, f.time)
       blast(f.lap >= 2, f.dt)
       cut.join!.odds = f.lap >= 2 ? 0.7 : 0
@@ -590,6 +591,10 @@ function railway(k: BuildKit, bed: Circuit): (base: number, dt: number, time: nu
         dk.vx = Math.sin(yaw) * speed; dk.vz = Math.cos(yaw) * speed
       }
     }
+    // how loud the train is where you are, from its nearest car
+    let near = 1e9
+    for (const car of cars) near = Math.min(near, Math.hypot(car.o.position.x - player.x, car.o.position.z - player.z))
+    root.userData['trainLoud'] = Math.max(0, Math.min(1, 1 - (near - 15) / 330)) ** 1.4 * Math.min(1, 0.4 + speed / 40)
     let warn = false
     railPoint(a, pos)
     for (const p of crossings) if (Math.hypot(p.x - pos.x, p.z - pos.z) < 200) warn = true

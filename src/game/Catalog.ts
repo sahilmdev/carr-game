@@ -56,17 +56,20 @@ export const TRACKS: TrackInfo[] = [
   { id: 'blossom', name: 'Blossom Pass', blurb: 'Red gates, cherry trees and long drifts over a mountain at dusk.', tint: ['#ff8ab4', '#6a2a54'], built: true },
   { id: 'neon', name: 'Neon City', blurb: 'Wet streets and an expressway. The last lap goes dark.', tint: ['#ff3fb4', '#1a0f4a'], built: true },
   { id: 'deep', name: 'Deep Blue', blurb: 'A glass tunnel through coral, wrecks and something huge. The power is failing.', tint: ['#2fd6d0', '#063a4e'], built: true },
-  { id: 'volcano', name: 'Volcano Run', blurb: 'Up to the crater rim and down through the lava rivers. The mountain wakes on the last lap.', tint: ['#ff5a1f', '#3a0e06'], built: true },
+  { id: 'volcano', name: 'Volcano Run', blurb: 'Into the mountain, up the spiral inside the cone, and out on the eruption. It blows harder every lap.', tint: ['#ff5a1f', '#3a0e06'], built: true },
   { id: 'bobsleigh', name: 'Bobsleigh Peak', blurb: 'Banked ice, a leap over the ravine, and the cog railway back up.', tint: ['#d9ecff', '#4a6fd0'], built: true },
   { id: 'sky', name: 'Sky Islands', blurb: 'A glass highway above the clouds, and leaps across open air.', tint: ['#8fd6ff', '#f0a070'], built: true },
-  { id: 'carnival', name: 'Midnight Carnival', blurb: 'The road is the rollercoaster.', tint: ['#ffd24a', '#40106a'], built: true },
+  { id: 'carnival', name: 'Midnight Carnival', blurb: 'The circus is on the move: race two trains across the desert at night, over the roofs, through the big top and round the Ferris wheel.', tint: ['#ffd24a', '#40106a'], built: true },
   { id: 'dam', name: 'The Great Dam', blurb: 'The gates open and the river comes for the road.', tint: ['#7fb0c8', '#1c3444'], built: true },
   { id: 'cranes', name: 'Skyline Cranes', blurb: 'Scaffolding, swinging beams and rooftop jumps.', tint: ['#ffb03a', '#2a3448'], built: true },
-  { id: 'mars', name: 'Mars Colony', blurb: 'Red dust, glass domes and long, floaty jumps.', tint: ['#ff7a4a', '#5a1c10'], built: true },
-  { id: 'manor', name: 'Hollow Manor', blurb: 'Through the rooms and out of the roof.', tint: ['#8a7ad0', '#1c1630'], built: true },
+  { id: 'mars', name: 'Mars Colony', blurb: 'Down the mine on the haul road, or chance the robots\' half-built bridge across it. Low gravity, a rift and a mesa to fly.', tint: ['#ff7a4a', '#5a1c10'], built: true },
+  { id: 'manor', name: 'Hollow Manor', blurb: 'The house has turned over: up the wall and across the ceiling of the Long Gallery, the dining room hanging over your head.', tint: ['#8a7ad0', '#1c1630'], built: true },
   { id: 'galleon', name: 'Ghost Galleon Bay', blurb: 'A midnight race through the decks of sunken ships.', tint: ['#4ad0b0', '#0c2030'], built: true },
   { id: 'solar', name: 'Solar Crown', blurb: 'A gold road skimming the surface of a star.', tint: ['#ffcf4a', '#a02a08'], built: true },
   { id: 'storm', name: 'Storm Coast', blurb: 'Cliffs, a lighthouse and the sea bridge. The storm builds every lap.', tint: ['#7ab4d8', '#141c2a'], built: true },
+  { id: 'desert', name: 'Desert Run', blurb: 'The sand takes the road back a little more every lap, and the dust storm on the horizon is coming for you.', tint: ['#f0a040', '#5a2a10'], built: true },
+  { id: 'splash', name: 'Splash Falls', blurb: 'A water park in the sun, and the cars ride the slides. The water rises every lap.', tint: ['#2ad0ff', '#0a4a7a'], built: true },
+  { id: 'tornado', name: 'Tornado Plains', blurb: 'Farm roads under a black sky, and a tornado that never takes the same path twice.', tint: ['#f0c040', '#2a2418'], built: true },
 ]
 
 /** The original full journey through every biome. */
@@ -80,6 +83,7 @@ export const CUPS: CupInfo[] = [
   { id: 'comet', name: 'Comet Cup', tagline: 'Places you know, pushed further. Learn to drift, cut and recover.', color: '#ff7a3a', races: ['bay', 'jungle', 'blossom', 'neon'] },
   { id: 'nova', name: 'Nova Cup', tagline: 'The road stops being a road: lava, ice and open air.', color: '#25d9ff', races: ['deep', 'volcano', 'bobsleigh', 'sky'] },
   { id: 'eclipse', name: 'Eclipse Cup', tagline: 'Built by people, and falling apart around you.', color: '#c05cff', races: ['carnival', 'dam', 'cranes', 'mars'] },
+  { id: 'frontier', name: 'Frontier Cup', tagline: 'Wild country: the sand, the water and the sky itself come for you.', color: '#5ad08a', races: ['desert', 'splash', 'tornado'] },
   { id: 'supernova', name: 'Supernova Cup', tagline: 'Haunted, sunken, storm-lashed, then a crown in space.', color: '#ffcf4a', races: ['manor', 'galleon', 'storm', 'solar'] },
 ]
 

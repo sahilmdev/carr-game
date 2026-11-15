@@ -5,7 +5,7 @@
 export type SfxName =
   | 'crack' | 'shatter' | 'grate' | 'boom' | 'eruption' | 'whumpf' | 'thud' | 'ring' | 'gust'
   | 'rocketLaunch' | 'rockfall' | 'rockImpact' | 'sting' | 'fail' | 'whale' | 'splash' | 'firework' | 'cheer' | 'meltdown' | 'thunder'
-export type LoopName = 'lava' | 'avalanche' | 'storm' | 'rocket' | 'crowd'
+export type LoopName = 'lava' | 'avalanche' | 'storm' | 'rocket' | 'crowd' | 'tornado' | 'train' | 'water' | 'rumble'
 type BedName = 'sea' | 'deep' | 'space' | 'wind' | 'magma' | 'insects' | 'city'
 
 /** Ambient mix per area: bed levels, plus how bright the wind sounds. */
@@ -274,6 +274,66 @@ export class SoundFx {
       const howl2 = this.looped('bandpass', 1500, 5, g, 0.45)
       this.lfo(0.47, 620, howl2.frequency)
       this.looped('highpass', 3600, 0.6, g, 0.22) // sand hissing on the bodywork
+    } else if (name === 'tornado') {
+      // a freight-train roar: a deep churning bed, a swirling mid roar that
+      // circles round, and debris rattling in the wind on top
+      this.looped('lowpass', 70, 1, g, 1.8)
+      const roar = this.looped('bandpass', 260, 0.9, g, 1.1)
+      this.lfo(0.55, 120, roar.frequency)
+      const whirl = this.looped('bandpass', 620, 2.2, g, 0.5)
+      this.lfo(1.3, 260, whirl.frequency)
+      const rattle = c.createGain()
+      rattle.gain.value = 0.5
+      rattle.connect(g)
+      this.looped('bandpass', 2400, 4, rattle, 0.25)
+      this.lfo(11, 0.45, rattle.gain)
+    } else if (name === 'train') {
+      // the rumble of the wheels, with the clickety-clack of the rail joints
+      this.looped('lowpass', 90, 1, g, 1.4)
+      this.looped('bandpass', 320, 1.2, g, 0.45)
+      const clack = c.createGain()
+      clack.gain.value = 0
+      clack.connect(g)
+      this.looped('bandpass', 1500, 3, clack, 0.9)
+      // two quick knocks, a pause: a square wave pushed through a hard curve
+      const o = c.createOscillator()
+      o.type = 'square'
+      o.frequency.value = 2.6
+      const shape = c.createWaveShaper()
+      const curve = new Float32Array(64)
+      for (let q = 0; q < 64; q++) curve[q] = q > 56 ? 1 : 0
+      shape.curve = curve
+      o.connect(shape)
+      shape.connect(clack.gain)
+      o.start()
+      const o2 = c.createOscillator()
+      o2.type = 'square'
+      o2.frequency.value = 2.6 * 2
+      const og2 = c.createGain()
+      og2.gain.value = 0.4
+      o2.connect(og2)
+      og2.connect(clack.gain)
+      o2.start()
+    } else if (name === 'water') {
+      // rushing water: a broad wash with a bright, bubbling top that wanders
+      this.looped('lowpass', 380, 0.7, g, 0.9)
+      const wash = this.looped('bandpass', 1100, 0.6, g, 0.9)
+      this.lfo(0.4, 300, wash.frequency)
+      const fizz = this.looped('highpass', 3800, 0.7, g, 0.3)
+      this.lfo(2.7, 600, fizz.frequency)
+    } else if (name === 'rumble') {
+      // the mountain building up to blow: a deep shuddering growl
+      this.looped('lowpass', 55, 1.4, g, 2.2)
+      const growl = this.looped('lowpass', 180, 1, g, 0.9)
+      this.lfo(3.2, 60, growl.frequency)
+      const o = c.createOscillator()
+      o.frequency.value = 31
+      const og = c.createGain()
+      og.gain.value = 0.4
+      o.connect(og)
+      og.connect(g)
+      o.start()
+      this.lfo(6, 4, o.frequency)
     } else {
       const o = c.createOscillator()
       o.type = 'sawtooth'
@@ -299,7 +359,7 @@ export class SoundFx {
   setLoop(name: LoopName, level: number): void {
     const g = this.loops.get(name) ?? (level > 0 ? this.buildLoop(name) : null)
     if (!g) return
-    const peak = name === 'storm' ? 0.3 : name === 'rocket' ? 0.24 : name === 'crowd' ? 0.34 : 0.3
+    const peak = name === 'storm' ? 0.3 : name === 'rocket' ? 0.24 : name === 'crowd' ? 0.34 : name === 'tornado' ? 0.42 : name === 'train' ? 0.3 : name === 'water' ? 0.2 : name === 'rumble' ? 0.45 : 0.3
     g.gain.setTargetAtTime(level * peak, this.ctx.currentTime, level > 0 ? 0.18 : 0.5)
   }
 

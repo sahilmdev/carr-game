@@ -5,7 +5,7 @@ import { canvasTexture, fbm2, lumpy, smooth, softDot, trs } from '../../game/bio
 import { Mesher, place, surface } from '../art/arch'
 import { forest, grass } from '../art/foliage'
 import { mountainRing } from '../art/terrain'
-import type { BuildKit, TrackDef } from '../types'
+import type { BuildKit, FrameInfo, TrackDef, TrackPoint } from '../types'
 import { arrows, crates, drift, gantry, glow, glowStreak, mist, stands, edgeLights } from './parts'
 
 /** The house: main block, the hall the road climbs through, and the east wing. */
@@ -15,6 +15,24 @@ const HALL_Z = -200
 const inHouse = (x: number, z: number, pad = 0) => x > HOUSE.x0 - pad && x < WING.x1 + pad && z > HOUSE.z0 - pad && z < HOUSE.z1 + pad
 const LAKE = { x: 60, z: 270, rx: 230, rz: 85 }
 const INLET = { x: 115, z0: 330, z1: 470, half: 30 }
+
+/** The Long Gallery: a round hall on the drive, its axis this high, the deck this far from the axis. */
+const GAL = { x: -421, z0: 66, z1: -126, axis: 13.8, tube: 10, shell: 11.6 }
+/**
+ * The road through it: from the floor round the wall to the ceiling and down
+ * the other wall, the deck always R from the hall's axis. Held upside down
+ * for a stretch over the middle.
+ */
+function gallery(): TrackPoint[] {
+  // the road's floor line, a tube's radius below the hall's axis: from here
+  // on you can drive anywhere round the inside while the hall rolls
+  const out: TrackPoint[] = []
+  for (let q = 0; q <= 10; q++) {
+    const z = GAL.z0 - 6 - q * 17.4
+    out.push([GAL.x, GAL.axis - GAL.tube, z, { raised: true, deck: 'wood', rail: '', w: 8, tube: GAL.tube, ...(q === 0 ? { pad: 0 } : {}), ...(q === 5 ? { items: true } : {}) }])
+  }
+  return out
+}
 
 /** A dim oil portrait in a gilt frame. */
 function portraitTexture(seed: number): THREE.CanvasTexture {
@@ -66,8 +84,10 @@ export const manor: TrackDef = {
   },
   points: [
     [-420, 2, 120],
-    [-424, 2, 0, { pad: 0 }],
-    [-410, 3, -120, { items: true }],
+    // 1: the Long Gallery. The house has turned over: the road rolls up the
+    // wall, across the ceiling and down the far wall to the floor again
+    ...gallery(),
+    [-416, 3, -150, { items: true }],
     [-350, 4, -200],
     [-250, 4, -230],
     [-160, 5, -210],
@@ -80,19 +100,19 @@ export const manor: TrackDef = {
     [130, 16, -198, { gap: true }],
     [170, 3, -186, { w: 22 }],
     [230, 3, -150],
-    [300, 4, -110], // 15: the hedge maze leaves
+    [300, 4, -110], // 25: the hedge maze leaves
     [400, 6, -150],
     [490, 8, -80, { items: true }],
     [500, 6, 40],
-    [430, 3, 140], // 19: the maze rejoins
+    [430, 3, 140], // 29: the maze rejoins
     [380, 2, 300],
     [320, 2, 385],
-    [240, 2, 394, { pad: 0 }], // 22: the boardwalk leaves
+    [240, 2, 394, { pad: 0 }], // 32: the boardwalk leaves
     [160, 2, 395, { pad: 0 }],
     [126, 5.3, 396, { gap: true }],
     [103, 3.3, 397, { gap: true }],
     [70, 1.3, 398, { w: 20 }],
-    [-30, 2, 410], // 27: the boardwalk rejoins
+    [-30, 2, 410], // 37: the boardwalk rejoins
     [-140, 2, 440, { items: true }],
     [-250, 2, 430],
     [-360, 2, 470],
@@ -103,7 +123,7 @@ export const manor: TrackDef = {
     {
       // the long gallery on the ground floor, beside the hall: flat and quick,
       // but its doors slam shut every so often
-      name: 'Gallery', from: 6, to: 13, odds: 0.45,
+      name: 'Gallery', from: 16, to: 23, odds: 0.45,
       points: [
         [-72, 6, -186, { w: 9 }],
         [-40, 6, -182, { w: 8, deck: 'wood' }],
@@ -114,7 +134,7 @@ export const manor: TrackDef = {
     },
     {
       // through the hedge maze: the short way, but tight between the hedges
-      name: 'Hedge maze', from: 15, to: 19, odds: 0.5,
+      name: 'Hedge maze', from: 25, to: 29, odds: 0.5,
       points: [
         [330, 4, -60, { w: 13 }],
         [362, 3, -15, { w: 13 }],
@@ -125,7 +145,7 @@ export const manor: TrackDef = {
     },
     {
       // round the head of the inlet on the boathouse boardwalk
-      name: 'Boardwalk', from: 22, to: 27, odds: 0.4,
+      name: 'Boardwalk', from: 32, to: 37, odds: 0.4,
       points: [
         [215, 2, 452],
         [140, 2.4, 488, { raised: true, deck: 'wood', w: 13, rail: 'LR' }],
@@ -136,7 +156,7 @@ export const manor: TrackDef = {
     {
       // the cellars under the hall: shut by the old floor until it gives way
       // on lap 2, then a straight, dark vault under the house to the graveyard
-      name: 'Cellar', from: 5, to: 14, odds: 0.5,
+      name: 'Cellar', from: 15, to: 24, odds: 0.5,
       points: [
         [-132, 2, -224, { w: 13 }],
         [-104, 0, -228, { w: 13, tunnel: true, rail: 'LR' }],
@@ -154,7 +174,10 @@ export const manor: TrackDef = {
     const lake = Math.max(0, 1 - Math.hypot((x - LAKE.x) / LAKE.rx, (z - LAKE.z) / LAKE.rz))
     const inlet = smooth(INLET.half, INLET.half - 12, Math.abs(x - INLET.x)) * smooth(INLET.z0, INLET.z0 + 30, z) * smooth(INLET.z1, INLET.z1 - 30, z)
     const far = smooth(720, 1000, Math.hypot(x - 40, z - 120)) * (20 + fbm2(x * 0.006, z * 0.006) * 70)
-    return fbm2(x * 0.02, z * 0.02) * 1.4 + hill + far - Math.min(1, lake * 3) * 6 - inlet * 7
+    const h = fbm2(x * 0.02, z * 0.02) * 1.4 + hill + far - Math.min(1, lake * 3) * 6 - inlet * 7
+    // flat under the Long Gallery: its floor sits on the ground
+    if (Math.abs(x - GAL.x) < GAL.shell + 4 && z < GAL.z0 + 4 && z > GAL.z1 - 4) return Math.min(h, GAL.axis - GAL.shell - 0.1)
+    return h
   },
   splat(x, z, h, slope, roadDist, mix, tint) {
     const rock = smooth(0.6, 1, slope)
@@ -168,6 +191,8 @@ export const manor: TrackDef = {
   async build(k) {
     const { circuit: c, world: w, d, root } = k
     gantry(k, 'Hollow Manor', '#8a7ad0')
+    const hall = longGallery(k)
+    k.onFrame((f) => hall(f))
     stands(k, 10, 40, 1, [0x3a3448, 0x5a4a6a, 0x8a7ad0, 0x2a2e38, 0xc8c0b0], 0x8a7ad0, 'Hollow Manor')
     arrows(k, 0xb0a0ff)
     // the road traced in warm lamplight the whole way round: you can always see where it goes
@@ -582,4 +607,174 @@ function mazeShift(k: BuildKit, maze: Circuit): void {
       b.solid.top = h > 0.6 ? b.p.y + 3.6 : -1e6
     }
   })
+}
+
+/**
+ * The Long Gallery, built round the road: a barrel-vaulted hall that stays
+ * put while the road rolls round inside it. Its furniture keeps to the real
+ * floor and ceiling: chandeliers hang from the vault, tables and clocks stand
+ * on the carpet, portraits hang on the walls. Up on the ceiling, the dining
+ * room hangs over your head.
+ */
+function longGallery(k: BuildKit): (f: FrameInfo) => void {
+  const { root, world: w, circuit: c } = k
+  const { x, z0, z1, axis: ay, shell: S } = GAL
+  const len = z0 - z1, zc = (z0 + z1) / 2
+  // everything that rolls hangs off this pivot on the hall's long axis
+  const hall = new THREE.Group()
+  hall.position.set(x, ay, zc)
+  root.add(hall)
+  root.updateMatrixWorld(true)
+  const into = (o: THREE.Object3D) => { hall.attach(o); o.userData['keep'] = true }
+  // the vault: a long cylinder, damask walls, seen from inside and out
+  const wallTex = canvasTexture(256, 256, (g, W, H) => {
+    g.fillStyle = '#3a2a30'; g.fillRect(0, 0, W, H)
+    for (let q = 0; q < 8; q++) { g.fillStyle = q % 2 ? '#43303a' : '#38282e'; g.fillRect(q * W / 8, 0, W / 8, H) }
+    g.fillStyle = '#6a5038'; g.fillRect(0, H * 0.48, W, 6)
+    g.fillStyle = 'rgba(200,160,90,0.18)'
+    for (let q = 0; q < 16; q++) { g.beginPath(); g.ellipse((q % 4) * W / 4 + W / 8, Math.floor(q / 4) * H / 4 + H / 8, 9, 14, 0, 0, 6.3); g.fill() }
+  })
+  wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping
+  wallTex.repeat.set(16, 6)
+  const vault = new THREE.Mesh(new THREE.CylinderGeometry(S, S, len, 48, 1, true), new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.85, side: THREE.DoubleSide }))
+  vault.rotation.x = Math.PI / 2
+  vault.position.set(x, ay, zc)
+  root.add(vault)
+  into(vault)
+  // gilt ribs round the vault
+  const ribs = new Mesher()
+  for (let z = z0 - 4; z > z1 + 2; z -= 12) ribs.add(new THREE.TorusGeometry(S - 0.2, 0.35, 6, 40), trs(x, ay, z, 0, 1), 0x8a6a30)
+  into(place(k, ribs, surface('metal', { rough: 0.4, metal: 0.8 })))
+  // the ends: stone walls with a round doorway on the axis, where the road goes in and out
+  const ends = new Mesher()
+  for (const ez of [z0, z1]) {
+    for (let q = 0; q < 24; q++) {
+      const a = (q / 24) * Math.PI * 2
+      ends.box(3.4, 3.4, 1.2, x + Math.cos(a) * (S - 1.6), ay + Math.sin(a) * (S - 1.6), ez, 0x5a5650, 0, a)
+    }
+    ends.box(S * 2 + 4, 4, 2, x, ay + S + 1, ez, 0x4a4640)
+    ends.add(new THREE.ConeGeometry(4, 5, 4), trs(x, ay + S + 5, ez, Math.PI / 4), 0x3a3a40)
+  }
+  place(k, ends, surface('stone', { rough: 0.8 }))
+  // buttresses down the sides; the hall's sides are solid from outside
+  const outside = new Mesher()
+  for (let z = z0 - 8; z > z1 + 4; z -= 16) for (const s of [-1, 1]) {
+    outside.box(1.6, ay + 2, 3, x + s * (S + 0.9), (ay + 2) / 2, z, 0x5a5650)
+    w.addBox(x + s * (S + 0.9), z, 0.9, 1.6)
+  }
+  place(k, outside, surface('stone'))
+  for (let z = z0 - 2; z > z1 + 2; z -= 3) for (const s of [-1, 1]) w.addPost(x + s * (S + 0.4), z, 0.6)
+  // windows down both sides, moonlight behind the glass
+  const glass = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 0.5, 0.9), transparent: true, opacity: 0.8, side: THREE.DoubleSide })
+  for (let z = z0 - 10; z > z1 + 6; z -= 24) for (const s of [-1, 1]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 5.5), glass)
+    m.position.set(x + s * (S - 0.05), ay + 1.2, z)
+    m.rotation.y = Math.PI / 2
+    root.add(m); into(m)
+  }
+  // portraits between the windows
+  for (let z = z0 - 22, n = 0; z > z1 + 6; z -= 24, n++) for (const s of [-1, 1]) {
+    const pm = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.4), new THREE.MeshStandardMaterial({ map: portraitTexture(n * 2 + (s > 0 ? 1 : 0)), roughness: 0.7 }))
+    pm.position.set(x + s * (S - 0.12), ay + 0.8, z)
+    pm.rotation.y = -s * Math.PI / 2
+    root.add(pm); into(pm)
+  }
+  // the carpet down the hall's own floor
+  const carpet = new THREE.Mesh(new THREE.PlaneGeometry(5, len - 6), new THREE.MeshStandardMaterial({ color: 0x6a1a22, roughness: 0.95 }))
+  carpet.rotation.x = -Math.PI / 2
+  carpet.position.set(x, ay - S + 0.05, zc)
+  root.add(carpet); into(carpet)
+
+  // the furniture: obstacles fixed to the hall, rolling round with it. A
+  // different arrangement each lap: dining tables on the floor, clocks on the
+  // walls (the hall has turned: they stand where the floor was), chandeliers
+  // hanging from the vault
+  const wood = surface('wood', { rough: 0.6 })
+  const iAt = (z: number) => c.track(x, z, 0, c.count, ay - 10)
+  type Piece = { obj: THREE.Object3D; gate: { i0: number; i1: number; a0: number; a1: number; spin: number }; at: number; laps: number[]; half: number }
+  const pieces: Piece[] = []
+  const flames: THREE.Sprite[] = []
+  const add = (kind: 'table' | 'clock' | 'chandelier', z: number, at: number, laps: number[]) => {
+    const m = new Mesher()
+    const g = new THREE.Group()
+    if (kind === 'table') {
+      m.box(3, 0.25, 6, 0, 1.4, 0, 0x4a2a1a)
+      for (const [ox, oz] of [[-1.2, -2.6], [1.2, -2.6], [-1.2, 2.6], [1.2, 2.6]]) m.box(0.2, 1.4, 0.2, ox!, 0.7, oz!, 0x3a2014)
+      for (const oz of [-2, 0, 2]) for (const s of [-1, 1]) { m.box(0.9, 0.12, 0.9, s * 2.1, 0.7, oz, 0x5a3020); m.box(0.12, 1.3, 0.9, s * 2.55, 1.3, oz, 0x5a3020) }
+      m.post(0.1, 0.1, 0.9, 0, 1.5, 0, 0xc8a050, 6)
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: 0xffb060, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }))
+      sp.position.set(0, 2.6, 0); sp.scale.setScalar(1.3); g.add(sp); flames.push(sp)
+    } else if (kind === 'clock') {
+      m.box(1.6, 3.6, 1.2, 0, 1.8, 0, 0x3a2216)
+      m.add(new THREE.CircleGeometry(0.55, 20), trs(0, 2.9, 0.62), 0xe8dcc0)
+    } else {
+      m.post(0.08, 0.08, 1.4, 0, 0, 0, 0x8a6a30, 4)
+      m.add(new THREE.TorusGeometry(1.5, 0.12, 6, 18), trs(0, 1.6, 0, 0, 1, Math.PI / 2), 0xc8a050)
+      for (let q = 0; q < 6; q++) {
+        const a = (q / 6) * Math.PI * 2
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: 0xffc070, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }))
+        sp.position.set(Math.cos(a) * 1.5, 1.95, Math.sin(a) * 1.5); sp.scale.setScalar(1.2); g.add(sp); flames.push(sp)
+      }
+    }
+    const mesh = new THREE.Mesh(m.build(), wood)
+    mesh.castShadow = true
+    g.add(mesh)
+    // stand it on the vault at angle `at` (0 = the hall's floor), facing the axis
+    g.position.set(Math.sin(at) * (S - 0.05), -Math.cos(at) * (S - 0.05), z - zc)
+    g.rotation.z = at
+    hall.add(g)
+    g.userData['keep'] = true
+    const i = iAt(z), span = kind === 'table' ? 5 : 3
+    const half = kind === 'table' ? 0.34 : kind === 'clock' ? 0.18 : 0.22
+    const gate = { i0: i - span, i1: i + span, a0: -half, a1: half, spin: at }
+    c.tubeGates.push(gate)
+    pieces.push({ obj: g, gate, at, laps, half })
+  }
+  // lap 1: a dining table and a chandelier or two; lap 2 more; last lap the lot, shuffled round
+  add('table', -24, 0, [1, 2, 3])
+  add('chandelier', z0 - 20, Math.PI, [1, 2, 3])
+  add('table', -58, 0, [2, 3])
+  add('clock', -40, Math.PI / 2, [2])
+  add('clock', -40, -Math.PI / 2, [3])
+  add('chandelier', -10, Math.PI, [2, 3])
+  add('table', 6, Math.PI * 0.6, [3])
+  add('clock', -76, -Math.PI * 0.4, [2, 3])
+  add('chandelier', -92, Math.PI, [1, 3])
+  add('table', -98, -Math.PI * 0.55, [3])
+  // warm light inside so the hall reads
+  for (const z of [z0 - 30, zc, z1 + 30]) {
+    const l = new THREE.PointLight(0xffb070, 60, 60, 1.6)
+    l.position.set(x, ay, z)
+    root.add(l)
+  }
+  // the sign on the drive before it
+  const sign = canvasTexture(512, 128, (g, W, H) => {
+    g.fillStyle = '#1a1420'; g.fillRect(0, 0, W, H)
+    g.strokeStyle = '#c8a050'; g.lineWidth = 6; g.strokeRect(8, 8, W - 16, H - 16)
+    g.fillStyle = '#e8dcc8'; g.font = 'italic 700 46px Georgia, serif'; g.textAlign = 'center'; g.fillText('The Long Gallery', W / 2, 60)
+    g.font = '24px Georgia, serif'; g.fillText('the house is turning', W / 2, 100)
+  })
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.3), new THREE.MeshBasicMaterial({ map: sign, toneMapped: false, side: THREE.DoubleSide }))
+  board.position.set(x, ay + S + 4.5, z0 + 1.4)
+  root.add(board)
+  let angle = 0
+  return (f) => {
+    // the hall rolls slowly, faster every lap
+    const last = f.totalLaps > 1 && f.lap >= f.totalLaps
+    const rate = last ? 0.55 : f.lap >= 2 ? 0.38 : 0.22
+    angle += rate * f.dt
+    hall.rotation.z = angle
+    const lap = Math.min(3, last ? 3 : f.lap)
+    for (const p of pieces) {
+      const on = p.laps.includes(lap)
+      p.obj.visible = on
+      // the gate turns with the hall; an unused piece gets an empty gate
+      p.gate.spin = p.at + angle
+      p.gate.a0 = on ? -p.half : 0
+      p.gate.a1 = on ? p.half : 0
+    }
+    flames.forEach((s, q) => { s.material.opacity = 0.75 + Math.sin(f.time * 9 + q * 1.7) * 0.15 })
+    const flash = Math.sin(f.time * 0.37) > 0.995 || Math.sin(f.time * 1.13 + 2) > 0.997
+    glass.color.setRGB(flash ? 2.5 : 0.35, flash ? 2.6 : 0.5, flash ? 3 : 0.9)
+  }
 }

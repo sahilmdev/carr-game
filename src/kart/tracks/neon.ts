@@ -55,7 +55,7 @@ const POINTS: TrackPoint[] = [
   // 17: west, and the long descent into the harbour district
   [500, 28, -760, { raised: true, rail: 'LR', items: true }],
   // 18: a span missing from the descent, mid-repair: jump it
-  [372, 22, -752, { raised: true, rail: 'LR' }],
+  [372, 22, -752, { raised: true, rail: 'LR', pad: 0 }],
   [336, 24, -742, { raised: true, gap: true }],
   [300, 19, -728, { raised: true, rail: 'LR', w: 22 }],
   [240, 13, -705, { raised: true, rail: 'LR' }],
@@ -97,14 +97,15 @@ export const neon: TrackDef = {
       // the open upper deck of the expressway, above the lower one
       name: 'Upper deck', from: 13, to: 16, odds: 0.5,
       points: [
-        [686, 35, -345, { raised: true, rail: 'R' }],
+        // no rail here: it stood inside the main road where the two still overlap
+        [686, 35, -345, { raised: true, rail: '' }],
         [690, 41, -395, { raised: true, rail: 'LR' }],
         [668, 46, -455, { raised: true, rail: 'LR', items: true }],
         // a hole in the upper deck: boost over it, or drop through to the lower deck
-        [668, 46.6, -466, { raised: true, rail: 'LR' }],
-        [668, 48, -478, { raised: true, gap: true }],
-        [668, 47.4, -504, { raised: true, gap: true }],
-        [668, 46, -522, { raised: true, rail: 'LR' }],
+        // (short enough to clear at speed without a boost: you shouldn't fall through by accident)
+        [668, 47, -470, { raised: true, rail: 'LR', pad: 0 }],
+        [668, 48.2, -486, { raised: true, gap: true }],
+        [668, 46.4, -502, { raised: true, rail: 'LR' }],
         [668, 46, -545, { raised: true, rail: 'LR' }],
         [690, 40, -600, { raised: true, rail: 'LR' }],
         [680, 35, -652, { raised: true, rail: 'R' }],
@@ -587,12 +588,43 @@ export function traffic(k: BuildKit, max: number): (busy: number, dt: number, da
     }
     g.visible = false
     root.add(g)
+    // saloons and taxis: a proper car model (an everyday hatchback, nothing
+    // like the racers), repainted in a city colour; the blocky stand-in goes
+    if (kind === 'saloon' || kind === 'taxi') {
+      const tint = new THREE.Color(kind === 'taxi' ? 0xf2c230 : colors[q % colors.length]!)
+      void k.d.model('car_sports.glb').then((src) => {
+        if (!src) return
+        const m = src.clone(true)
+        const bb = new THREE.Box3().setFromObject(m), sz = bb.getSize(new THREE.Vector3())
+        const sc = L / Math.max(sz.x, sz.z)
+        m.scale.setScalar(sc)
+        // the model faces +z; the traffic car's front is -z
+        m.rotation.y = Math.PI
+        m.position.y = -bb.min.y * sc
+        m.traverse((o) => {
+          const mesh = o as THREE.Mesh
+          if (!mesh.isMesh) return
+          const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((x) => {
+            const c2 = (x as THREE.MeshStandardMaterial).clone()
+            // repaint the light body panels; leave glass, tyres and trim
+            const col = c2.color
+            if (col && !c2.transparent && col.r + col.g + col.b > 1.0) col.copy(tint)
+            return c2
+          })
+          mesh.material = Array.isArray(mesh.material) ? mats : mats[0]!
+          mesh.castShadow = true
+        })
+        g.remove(body)
+        for (const ch of [...g.children]) if (ch !== m && !(ch as THREE.Mesh).geometry?.type?.startsWith('Box')) g.remove(ch)
+        g.add(m)
+      })
+    }
     const solid: Solid = { x: 1e6, z: 1e6, r: L / 2 + 1.5, hx: W / 2 + 0.1, hz: L / 2, cos: 1, sin: 0, top: -1e6 }
     w.movers.push(solid)
     const slow = kind === 'bus' || kind === 'truck'
     // two lanes each side: the outer one for buses and trucks, the inner for cars
     const lane = (q % 2 ? 1 : -1) * (slow ? 0 : 1)
-    return { g, solid, s: (q / max) * c.count, v: (slow ? 15 : 20) + (q % 5) * 2, lane, side: q % 2 ? 1 : -1 }
+    return { g, solid, s: (q / max) * c.count, v: (slow ? 26 : 32) + (q % 5) * 2, lane, side: q % 2 ? 1 : -1 }
   })
   return (busy, dt, dark) => {
     for (const l of lights) l.color.setRGB(dark ? 5 : 3, dark ? 4.6 : 2.8, dark ? 3.6 : 2.2)

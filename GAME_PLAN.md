@@ -45,7 +45,7 @@ Choose every edge on purpose:
 - They should not move as one group or always take the best route.
 
 ## Races
-All 16 are confirmed: Cosmos Bay (strongly elevated road), Rainforest Run, Neon City, Deep Blue (far more scenery), Sky Islands, Ghost Galleon Bay, Volcano Run, Bobsleigh Peak, Mars Colony, Blossom Pass, Midnight Carnival, The Great Dam, Skyline Cranes, Solar Crown, Hollow Manor, Storm Coast, and Solar Crown as the finale. (Volcano Run replaced Gold Rush Line and Storm Coast replaced the Grand Tour, 2026-11-12.)
+All 19 are confirmed (16 plus Desert Run, Splash Falls and Tornado Plains, added 2026-11-13): Cosmos Bay (strongly elevated road), Rainforest Run, Neon City, Deep Blue (far more scenery), Sky Islands, Ghost Galleon Bay, Volcano Run, Bobsleigh Peak, Mars Colony, Blossom Pass, Midnight Carnival, The Great Dam, Skyline Cranes, Solar Crown, Hollow Manor, Storm Coast, and Solar Crown as the finale. (Volcano Run replaced Gold Rush Line and Storm Coast replaced the Grand Tour, 2026-11-12.)
 
 ## Items and nitro
 - Items are in (2026-11-08). Rows of crystals across the road hand out one item each, weighted by place: leaders get mines, shields and darts; the back gets triple turbos and seekers. Items: turbo, triple turbo, dart (straight, bounces off walls; hold brake to throw behind), seeker (follows the road to the car ahead), mine (dropped behind), shield (takes one hit). A hit spins the car out. Press E or Q. Rivals collect and use them too. Tracks mark rows with `items: true`; a track with none gets three automatic rows.
@@ -65,6 +65,7 @@ All 16 are confirmed: Cosmos Bay (strongly elevated road), Rainforest Run, Neon 
 - Comet: Cosmos Bay, Rainforest Run, Blossom Pass, Neon City
 - Nova: Deep Blue, Volcano Run, Bobsleigh Peak, Sky Islands
 - Eclipse: Midnight Carnival, The Great Dam, Skyline Cranes, Mars Colony
+- Frontier: Desert Run, Splash Falls, Tornado Plains
 - Supernova: Hollow Manor, Ghost Galleon Bay, Storm Coast, Solar Crown (the finale)
 
 ## What each cup is
@@ -208,3 +209,30 @@ Shared by every track, in `src/kart/art`. New tracks should build from these, no
 1. Playtest all four cups by hand: length, forks, jumps, items, tricks, the new tracks, rival difficulty.
 2. Check the new sounds (thunder, lava bombs) and the sound mix in general.
 3. Mars Colony is the heaviest track to draw; trim it further if it stutters.
+
+## Rebuild round of 2026-11-13
+Every race must look great and play like nothing else: the theme has to change how you drive, not just the scenery.
+- Minimap: round, centred on your car and turning with it (the way you face is up), the road ahead lit in the track's colour, rivals as dots, N on the rim; zooms out a little at speed (ui/RadarMap.ts).
+- Volcano Run, rebuilt round the eruption: off the beach into a cave at the mountain's foot, a tunnel under the crater and a spiral (about 2.3 turns) up inside the young cone, lit by lava in the cracks; out of the cone's side onto the vent, which erupts and throws you over the lava lake and the crater rim onto a long landing ramp, then the old descent (lava-river bridge, steam vent). The throw grows every lap; on the last lap the cone erupts by itself. Lap about 53-56 s.
+- Mars Colony: the crater is now a terraced open-pit mine (benches banded in rock colours). The haul road spirals down the east wall to the floor and climbs out up a ramp cut in the west wall; a bucket-wheel excavator, conveyors and haul trucks (moving solids) on the floor. The Robot Bridge straight across the pit is shut on lap 1 while robots weld it; from lap 2 two of its sections are panels that robot arms swing in for 6 s and out for 3 (green, flashing, red lamps): time it or drop into the pit. Laps about 59-62 s.
+- Hollow Manor: the Long Gallery on the drive, a round barrel-vaulted hall the road rolls round inside: floor, wall, ceiling, the far wall, floor (roll on the points, the deck kept 8.5 m from the hall's axis). Chandeliers, carpet, the dining tables and clocks stay on the real floor and ceiling, so up top the dining room hangs over your head.
+- Midnight Carnival: rebuilt as a circus on two trains crossing the desert at night. The trains stand still and the desert, cacti, telegraph poles and mesas stream past. Forward along train A over the boxcar roofs (or inside the cars), through the big top, round the loop inside the Ferris wheel car, over the gangway between the engines, back down train B through its boxcars and a leap between cars, over the rear gangway. Lap 2: low bridges sweep down train A and shove anyone on the roofs back (with a warning). Last lap: the canyon bridge, the ground drops away. Off the train is a rescue (sea 1.2).
+- Desert Run (new): the expressway, straight over the big dune (blind crest, a leap), the old buried highway or the paved bypass, the oasis on wooden bridges, then the ridge road in the crosswind or the dry riverbed. Sand drifts over the corners from lap 2 (a racer through a drift clears a rut for 1.4 s, so following close is quicker); the dust storm on the horizon closes in and swallows the last lap (orange fog, glowing road edges); a flash flood comes down the riverbed on the last lap.
+- Splash Falls (new): a water park in the sun. Up round Mount Splash; the drop slide (a steep half-pipe) or the lazy river; the wave pool (swell pushes you sideways); the whirlpool's rim; home through the tube slides. Running-water sheets on every slide; currents push you on, harder every lap, waves bigger, whirlpool faster.
+- Tornado Plains (new): farmland, gold light under a black sky; the farm track through the big barn and over the ford. A tornado on a fresh random path each race: far out on lap 1, across the road on lap 2, a second one on the last lap. Its pull drags you from 70 m; its core lifts you (about 12 m) and throws you along.
+- Solar Crown graphics: a star-burst sun with a wide halo, cyan neon road edges, darker brushed-metal decks, banded hull modules, rockier asteroids, less glare.
+- Engine fix: after a car is pushed back from a wall, the ground under it is read again (it kept the old reading, which in a tunnel was the hill high above: cars were snapped up onto the mountain).
+- Menu pictures redone for the new and rebuilt tracks; the Frontier Cup sits fourth so the Supernova Cup stays the finale.
+
+## Rework round of 2026-11-15
+Each of these replaces the 2026-11-13 description above where they differ.
+- Deep Blue: big glass tubes 16 m across that you can drive all the way round (`tube` on points; the car's angle round the tube follows steering). Too slow for a wall and you slide back down instead of falling. Three sections: a gentle first tube to learn it, a fast twisting tube that dives and climbs, and a technical tube through the sunken city where pressure gates close off part of the circle (wider from lap 2). The lane lights flicker and fail on the last lap. Rivals ride the walls too (inside of bends, the open side of the gates). Laps about 44-48 s.
+- Hollow Manor: the Long Gallery is a hall that rolls about its long axis while you drive round inside it, faster each lap (0.22 / 0.38 / 0.55 rad/s). Tables, clocks and chandeliers turn with it as obstacles and change each lap. Laps about 46-54 s.
+- Volcano Run: a cave, then a lift on rails straight up a shaft through the middle of the young cone (speed held at 22-27 m/s), and the eruption fires you out of the top at a fixed, fair speed. Only the show grows each lap. A wide landing ramp, ash and lava debris on the way down from lap 2. Laps about 47-53 s, still under the 60-65 s target.
+- Splash Falls, rebuilt: a dome mountain with a 50 m tower on top, seen from everywhere. Up the mountain road, then the Plunge (a straight tube slide down the face into a splash pool) or the Corkscrew (out along the ridge on legs and one full spiral down to the bowl). The bowl has two exits, the banked wall or the chute down its middle. Then the lazy river, where the current carries you, and the Boomerang shortcut: a kicker over a ditch at the lagoon's edge. Too slow and you drive through the ditch and out, with no rescue. Three waterfalls. Lap 2 the water runs faster; the last lap the bowl spins harder. Laps about 51-58 s.
+- Sounds (synthesized loops, `k.loop(name, level)` on the build kit): the tornado's roar by distance, the circus trains' rumble and wheel clack, rushing water near the Splash slides and river, and a growl that builds as you ride the Volcano lift before the eruption blast.
+- Solar Crown: the deck is dark gunmetal-blue steel instead of near-white (`road.steel` / `road.steelMetal`).
+- Rivals don't brake for bends inside closed tubes; the tube carries them round.
+- Road tone fix: `tone` and `sheen` given as plain numbers (0.95, 0.5) were read as colour codes, which came out pure black, so those asphalt roads showed only reflections. A number up to 4 is now a brightness multiplier (Build.ts `shade`). Roads re-checked by eye: Cranes, Desert, Galleon, Manor, Mars, Splash, Storm, Tornado, Volcano, Carnival. Mars's dirt is now tinted dusty tan (0xcc9e80); Cranes's steel deck darkened like Solar Crown's.
+- Deep Blue lengthened to about 51-58 s: a wider first tube, and the sunken-city tube is a long loop north; the maintenance tube winds through the kelp so it stays a fair shortcut. The whirlpool and currents point at the right road points again.
+- Volcano Run lengthened: the shore road runs on round two western headlands and over a short causeway along the waterline.

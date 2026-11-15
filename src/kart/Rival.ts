@@ -223,7 +223,22 @@ export class Rival {
       const room = Math.max(0, c.widths[ai]! / 2 - 3.2)
       lane = Math.max(openL ? -room : -1e3, Math.min(openR ? room : 1e3, lane))
     }
-    const t = c.samples[ai]!, rt = c.rights[ai]!
+    // a proper line through a bend: a little to the inside, not wherever the
+    // wander happened to leave it (and never scraping along an edge or rail)
+    const half = c.widths[ai]! / 2
+    if (!this.error) {
+      if (bend && !jump) {
+        const t0 = r.path.tangents[r.pi]!, t1 = c.tangents[ai]!
+        const inside = t0.x * t1.z - t0.z * t1.x > 0 ? 1 : -1
+        lane = lane * 0.4 + inside * half * 0.3 * 0.6
+      }
+      lane = THREE.MathUtils.clamp(lane, -(half - 2.4), half - 2.4)
+    }
+    // steer for a point close ahead (the bend-reading look is far ahead): aiming
+    // that far cut every tight bend and dragged the car along the inside rail
+    // (over a jump and in the air it still aims far down the road, at the landing)
+    const [sc, si] = r.air || jump ? [c, ai] as const : r.ahead(Math.round(5 + Math.abs(speed) * 0.13), this.route)
+    const t = sc.samples[si]!, rt = sc.rights[si]!
     const tx = t.x + rt.x * lane - p.x, tz = t.z + rt.z * lane - p.z
     let turn = Math.atan2(-tx, -tz) - car.heading
     while (turn > Math.PI) turn -= Math.PI * 2
@@ -251,7 +266,9 @@ export class Rival {
     // (but a real bend on the way to it still needs braking for)
     const bendLimit = Math.min(90, Math.sqrt(25 / Math.max(Math.abs(c.bends[ai]!), 0.0015)))
     const sharp = bendLimit < 62
-    const target = jump && !sharp ? 1e9 : Math.min(car.topSpeed * 1.1, (jump ? bendLimit : c.safe[ai]!) * (0.9 + 0.12 * this.d.bold) * pace)
+    // in a closed tube the walls carry you round the bend: no need to brake for it
+    const inTube = !!r.path.tube[r.pi] && !!c.tube[ai]
+    const target = (jump && !sharp) || inTube ? (inTube ? car.topSpeed * 1.1 * pace : 1e9) : Math.min(car.topSpeed * 1.1, (jump ? bendLimit : c.safe[ai]!) * (0.9 + 0.12 * this.d.bold) * pace)
     const over = speed - target
     this.hold = Math.max(0, this.hold - dt)
     // rivals rarely drift long enough to earn much: a slow trickle so they boost

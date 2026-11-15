@@ -26,6 +26,10 @@ export class Circuit {
   readonly lock: boolean[] = []
   /** Half-pipe wall radius here (0: a flat road). */
   readonly pipe: number[] = []
+  /** Radius of the round tube the road runs through here (0: not in one): drive anywhere round it. */
+  readonly tube: number[] = []
+  /** Things in a tube that block part of its circumference: from sample i0 to i1, angles a0..a1 (0 = bottom, + = right wall), turned round by spin (radians, set by the track). */
+  readonly tubeGates: { i0: number; i1: number; a0: number; a1: number; spin: number }[] = []
   /** How far the road is twisted about its length here (radians). */
   readonly roll: number[] = []
   /** Glide here: wings out over the drop. */
@@ -88,6 +92,9 @@ export class Circuit {
       this.lock.push(!!a[3]?.lock && !!b[3]?.lock)
       const pa = a[3]?.pipe ?? 0, pb = b[3]?.pipe ?? 0
       this.pipe.push(pa + (pb - pa) * k)
+      // a tube only between two tube points
+      const ta = a[3]?.tube ?? 0, tb = b[3]?.tube ?? 0
+      this.tube.push(ta && tb ? ta + (tb - ta) * k : 0)
       // a twist ending on a whole turn stays there (it's upright again)
       const whole = (r: number | undefined) => r !== undefined && Math.abs(r / (Math.PI * 2) - Math.round(r / (Math.PI * 2))) < 1e-3
       let ra = a[3]?.roll, rb = b[3]?.roll

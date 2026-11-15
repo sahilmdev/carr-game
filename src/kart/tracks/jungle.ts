@@ -6,7 +6,7 @@ import { mountainRing } from '../art/terrain'
 import type { BuildKit, TrackDef, TrackPoint } from '../types'
 import type { Circuit } from '../Circuit'
 import type { Solid } from '../World'
-import { arrows, crates, drift, gantry, glow, mist, roadZones, stands, zoneFx } from './parts'
+import { arrows, crates, drift, gantry, glow, mist, roadZones, stands, zoneFx, puddleMaterial, roadWater } from './parts'
 
 /*
  * Rainforest Run, as an expedition. Leave the river village on a red-dirt
@@ -66,26 +66,29 @@ const POINTS: TrackPoint[] = [
   // 13: switchbacks up the cliff
   [90, 47, -536],
   [170, 53, -546],
-  [198, 57, -572, { bank: 4, w: 20 }],
+  // the switchback is a round U (three points), not one sharp tip you can't see round
+  [194, 55, -546, { w: 20 }],
+  [214, 57, -569, { bank: 4, w: 20 }],
+  [194, 59, -594, { w: 20 }],
   [150, 62, -592],
   [70, 68, -598],
   [0, 74, -608, { items: true }],
   [-60, 82, -622],
-  // 20: the walkway through the crowns, out to the launch platform
+  // 22: the walkway through the crowns, out to the launch platform
   [-120, 92, -630, W],
   [-200, 92, -612, W],
   [-262, 92, -565, W],
   [-296, 92, -512, { raised: true, w: 16, rail: '', bank: 0, deck: 'wood' }],
-  // 24: wings out over the canopy
+  // 26: wings out over the canopy
   [-304, 93, -498, { raised: true, gap: true, glide: true }],
   [-311, 82, -450, { raised: true, gap: true, glide: true }],
   [-316, 72, -400, { raised: true, gap: true, glide: true }],
-  // 27: the landing ramp, down to the temple plaza
+  // 29: the landing ramp, down to the temple plaza
   [-318, 57, -356, { raised: true, w: 26 }],
   [-322, 45, -262, { raised: true, w: 22 }],
   [-326, 33, -170],
   [-335, 24, -96, { pad: 0 }], // 30: the temple tunnel leaves here
-  // 31: round the temple, then back past the ruins to the village
+  // 33: round the temple, then back past the ruins to the village
   [-275, 22, -40],
   [-282, 19, 40], // 32: the tunnel rejoins
   [-220, 16, 95],
@@ -135,7 +138,7 @@ export const jungle: TrackDef = {
     },
     {
       // through the temple: a dark stone tunnel, with a trap from lap 2
-      name: 'Temple tunnel', from: 30, to: 32, odds: 0.5,
+      name: 'Temple tunnel', from: 32, to: 34, odds: 0.5,
       points: [
         [-345, 23, -62, { w: 13 }],
         [-348, 22, -20, { w: 12 }],
@@ -209,17 +212,14 @@ export const jungle: TrackDef = {
     const rain = drift(k, 900, 0xcfe0ea, 1.6, 42, true)
     rain.visible = false
     // muddy water lying on the trail: brown, glossy, see-through at the edges
-    const dark = new THREE.MeshStandardMaterial({ color: 0x5a4628, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.62, depthWrite: false, envMapIntensity: 1.4 })
+    const dark = puddleMaterial(0x5a4628, 0.7)
     const patches: { m: THREE.Mesh; lap: number; i: number }[] = []
     const puddle = (p: Circuit, fr: number, lat: number, r: number, lap: number) => {
       const q = Math.floor(p.count * fr), s = p.samples[q]!, rt = p.rights[q]!
       const x = s.x + rt.x * lat, z = s.z + rt.z * lat
-      const m = new THREE.Mesh(new THREE.CircleGeometry(r, 22), dark)
-      m.rotation.x = -Math.PI / 2
-      m.position.set(x, s.y + 0.09, z)
-      m.scale.set(0.8, 1.3, 1)
+      // muddy water lying along the trail, ragged at the edges
+      const m = roadWater(k, p, q, Math.round(r * 1.6), lat, r * 0.75, dark)
       m.visible = false
-      root.add(m)
       w.patches.push({ x, z, r, surface: 'mud', on: false })
       patches.push({ m, lap, i: w.patches.length - 1 })
     }

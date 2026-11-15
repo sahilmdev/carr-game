@@ -9,6 +9,16 @@ import type { Circuit } from './Circuit'
 import type { World } from './World'
 import type { TrackDef } from './types'
 
+/**
+ * A road tint given either as a colour (0xrrggbb) or as a plain brightness
+ * (0.95, 1.3). A plain number used to be read as a colour code too, which made
+ * 0.95 pure black.
+ */
+function shade(v: number | undefined, fallback: number): THREE.Color {
+  if (v === undefined) return new THREE.Color(fallback)
+  return v <= 4 ? new THREE.Color(v, v, v) : new THREE.Color(v)
+}
+
 export interface Base { water: Water | null; road: RoadControl }
 
 /** What a track can change on its road during a race. */
@@ -41,7 +51,8 @@ const ROAD_GLSL = /* glsl */ `
   uniform sampler2D tDirt;
   uniform float uWet;
   uniform float uDash;
-  uniform vec3 uKerbA, uKerbB, uEdgeLine, uGrime, uTone, uSheen;
+  uniform vec3 uKerbA, uKerbB, uEdgeLine, uGrime, uTone, uSheen, uSteel;
+  uniform float uSteelMetal;
   uniform float uLift;
   float gRough;
   float gMetal;
@@ -90,9 +101,9 @@ const ROAD_MAP = /* glsl */ `
       vec2 f = fract(q + vec2(0.5 * mod(floor(q.y), 2.0), 0.0)) - 0.5;
       float tread = smoothstep(0.34, 0.28, length(f * vec2(1.0, 2.6)));
       float plate = smoothstep(0.0, 0.03, fract(along / 6.0));
-      c = vec3(0.3, 0.32, 0.35) * (0.8 + tread * 0.34) * mix(0.4, 1.0, plate) * (0.78 + big * 0.44);
+      c = uSteel * (0.8 + tread * 0.34) * mix(0.4, 1.0, plate) * (0.78 + big * 0.44);
       gRough = 0.46;
-      gMetal = 0.72;
+      gMetal = uSteelMetal;
     } else if (deck == 5) {
       // dark glass, lit from below by a line of strips
       float strip = smoothstep(0.06, 0.0, abs(fract(along / 8.0) - 0.5)) * 0.5;
@@ -280,8 +291,10 @@ function buildRoad(def: TrackDef, c: Circuit, root: THREE.Group, shared?: RoadCo
     s.uniforms['uKerbB'] = { value: new THREE.Color(style.kerbColors?.[1] ?? 0xe8e8e4) }
     s.uniforms['uEdgeLine'] = { value: new THREE.Color(style.edgeLine ?? 0xdcdcd6) }
     s.uniforms['uGrime'] = { value: new THREE.Color(style.grime ?? 0x5a5044) }
-    s.uniforms['uTone'] = { value: new THREE.Color(style.tone ?? 0xffffff) }
-    s.uniforms['uSheen'] = { value: new THREE.Color(style.sheen ?? 0x000000) }
+    s.uniforms['uTone'] = { value: shade(style.tone, 0xffffff) }
+    s.uniforms['uSheen'] = { value: shade(style.sheen, 0x000000) }
+    s.uniforms['uSteel'] = { value: style.steel !== undefined ? new THREE.Color(style.steel).convertSRGBToLinear() : new THREE.Color().setRGB(0.3, 0.32, 0.35) }
+    s.uniforms['uSteelMetal'] = { value: style.steelMetal ?? 0.72 }
     s.uniforms['uLift'] = { value: (style.lift ?? 0) * 4 }
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aRoad;\nattribute vec4 aInfo;\nvarying vec2 vRoad;\nvarying vec4 vInfo;')

@@ -96,7 +96,7 @@ export const cranes: TrackDef = {
   accent: 0xffb03a,
   rails: 'steel',
   rail: 'LR',
-  road: { lines: 'highway', grime: 0x5a5650, edgeLine: 0xf0e8d0, tone: 0.95 },
+  road: { lines: 'highway', grime: 0x5a5650, edgeLine: 0xf0e8d0, tone: 0.95, steel: 0x525a64, steelMetal: 0.55 },
   terrain: { layers: ['grass', 'aerial_sand', 'rock_pitted_mossy', 'mud_cracked_dry_03'], tile: [20, 14, 20, 16], tints: [0x9aa080, 0xb0a890, 0xa09c94, 0xa89c88] },
   far: 0x6a6660,
   look: {

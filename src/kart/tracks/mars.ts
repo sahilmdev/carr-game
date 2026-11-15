@@ -4,10 +4,10 @@ import { atmos } from '../art/atmos'
 import { Mesher, place, surface } from '../art/arch'
 import { forest, grass } from '../art/foliage'
 import { mountainRing } from '../art/terrain'
-import type { BuildKit, TrackDef } from '../types'
-import type { Zone } from '../World'
+import type { BuildKit, FrameInfo, TrackDef } from '../types'
+import type { Solid, Zone } from '../World'
 import type { Circuit } from '../Circuit'
-import { arrows, brokenLips, crates, drift, gantry, glow, mist, stands, zoneFx } from './parts'
+import { arrows, brokenLips, crates, drift, gantry, glow, mist, movingDeck, stands, zoneFx } from './parts'
 
 const CRATER = { x: 290, z: -487, r: 160 }
 const MESA = { x: -455, z: -470, r: 165, edge: 240, h: 46 }
@@ -58,19 +58,21 @@ function dome(k: BuildKit, x: number, z: number, r: number, inside = false): voi
 export const mars: TrackDef = {
   id: 'mars',
   name: 'Mars Colony',
-  news: ['DUST STORM', 'LAUNCH - THE STORM THICKENS'],
+  news: ['THE ROBOT BRIDGE IS OPEN', 'LAUNCH - THE STORM THICKENS'],
   ambience: 'desert',
   width: 17,
   bank: 2.4,
   shoulder: 12,
   accent: 0xff7a4a,
+  // no barrier booms on the side roads here: they looked wrong on these routes
+  booms: false,
   gravity: 13,
   maxBank: 0.36,
   deck: 'dirt',
-  road: { lines: 'plain', dirt: 'mud_cracked_dry_03', grime: 0x8a4a2a, tone: 0.95 },
+  road: { lines: 'plain', dirt: 'mud_cracked_dry_03', grime: 0x8a4a2a, tone: 0xcc9e80 },
   terrain: { layers: ['aerial_sand', 'mud_cracked_dry_03', 'volcanic_rock_tiles', 'moon_01'], tile: [26, 12, 18, 22], tints: [0xd8865a, 0xc87a50, 0xa86a52, 0xc88a6a] },
   far: 0x8a4a30,
-  farY: -4,
+  farY: -60, // below the mine's floor, or the plain would cover the pit
   look: {
     tod: 'morning', generatedSky: true, top: [0.42, 0.28, 0.2], horizon: [0.86, 0.6, 0.42], mix: 0.92,
     fog: [0.8, 0.54, 0.38], fogDensity: 0.0009, fogBase: 6, fogFall: 0.006, sunGlow: 0.9,
@@ -85,16 +87,20 @@ export const mars: TrackDef = {
     [520, 6, -150],
     [452, 8, -222],
     [371.2, 12, -249.4],
-    [310.9, 22, -306.2, { rail: '' }],
-    [299.3, 20, -373.5, { gap: true }],
-    [290.0, 2, -443.1, { w: 22 }],
-    // the crater bowl: a steep banked sweep round the east wall of the crater
-    [318, 3, -458, { w: 22, bank: 12 }],
-    [346, 6, -490, { w: 22, bank: 12, items: true }],
-    [336, 7, -532, { w: 22, bank: 12 }],
-    [302, 7, -560, { w: 20, bank: 8 }],
-    [290.0, 13, -597.4],
-    [292.3, 15, -661.2, { gap: true }],
+    // 7: the mine. In over the north rim and down the haul road, a half
+    // turn round the east wall of the terraced pit to its floor
+    [290, 9, -337, { w: 20 }],
+    [358.5, 2, -368.4, { w: 18, rail: 'LR' }],
+    [396.5, -9, -425.5, { w: 18, rail: 'LR', items: true }],
+    [400, -17, -487, { w: 18, rail: 'LR' }],
+    [374, -24, -535.5, { w: 18, rail: 'LR', pad: 0 }],
+    [332, -29, -559.7, { w: 18 }],
+    [290, -32, -560, { w: 20 }],
+    // across the floor where the trucks run, and up the ramp cut in the west wall
+    [258, -32, -578, { w: 20 }],
+    [228, -24, -606, { w: 18, rail: 'R' }],
+    [218, -12, -648, { w: 18, rail: 'R', pad: 0 }],
+    [244, 1, -690, { w: 18, items: true }],
     [297.0, 3, -737.8, { w: 22 }],
     // the canyon floor: a half-pipe between the rock walls. Ride up a wall and
     // swoop back down for a burst of speed
@@ -126,7 +132,7 @@ export const mars: TrackDef = {
   branches: [
     {
       // round the crater's east rim: no leaps, a little further
-      name: 'Rim road', from: 6, to: 16, odds: 0.35,
+      name: 'Rim road', from: 6, to: 18, odds: 0.35,
       points: [
         [445, 14, -360],
         [482, 16, -490, { items: true }],
@@ -135,7 +141,7 @@ export const mars: TrackDef = {
     },
     {
       // the lava tube: straight through the mesa, no climb, in the dark
-      name: 'Lava tube', from: 24, to: 35, odds: 0.4,
+      name: 'Lava tube', from: 26, to: 37, odds: 0.4,
       points: [
         [-222, 3, -700],
         [-282, 3, -598],
@@ -145,12 +151,30 @@ export const mars: TrackDef = {
         [-352, 5, -160, { pad: 0 }],
       ],
     },
+    {
+      // the robot bridge: straight across the pit, still being built. Shut on
+      // lap 1; after that two of its panels are swung in and out by robot arms
+      name: 'Robot bridge', from: 7, to: 18, odds: 0,
+      points: [
+        [290.5, 11, -360, { raised: true, rail: 'LR', deck: 'steel', w: 14 }],
+        [290.5, 12, -410, { raised: true, rail: 'LR', deck: 'steel', w: 14 }],
+        [290.5, 12.5, -432, { gap: true }],
+        [290.5, 13, -454, { raised: true, rail: 'LR', deck: 'steel', w: 14 }],
+        [291, 13, -520, { raised: true, rail: 'LR', deck: 'steel', w: 14, pad: 0 }],
+        [291, 13, -578, { raised: true, rail: 'LR', deck: 'steel', w: 14 }],
+        [291, 12.5, -600, { gap: true }],
+        [291.5, 12, -622, { raised: true, rail: 'LR', deck: 'steel', w: 14 }],
+        [294, 8, -680, { raised: true, rail: 'LR', deck: 'steel', w: 14 }],
+      ],
+    },
   ],
 
   ground(x, z) {
     const n = fbm2(x * 0.008, z * 0.008)
     const rcr = Math.hypot(x - CRATER.x, z - CRATER.z) / CRATER.r
-    const bowl = -9 * smooth(1, 0.2, rcr)
+    // the open-pit mine: dug out in terraces, six metres a bench
+    const dig = 36 * smooth(1.02, 0.4, rcr) / 7, bench = Math.floor(dig)
+    const bowl = -(bench + smooth(0.78, 1, dig - bench)) * 7
     const rim = 22 * Math.exp(-((rcr - 1) ** 2) / 0.02)
     const mesas = smooth(0.55, 0.62, ridged2(x * 0.0022, z * 0.0022, 3)) * 70 * smooth(1150, 1400, Math.hypot(x + 60, z + 380))
     const small = Math.max(0, 1 - Math.hypot((x + 320) / 40, (z - 220) / 40)) * -8
@@ -169,6 +193,15 @@ export const mars: TrackDef = {
     mix[2] = rock
     mix[3] = smooth(10, 3, roadDist) * 0.5 + smooth(10, 30, h) * 0.3
     tint.setRGB(1, 0.97, 0.94)
+    // the mine: bands of rock by depth, the faces of the benches bare and pale
+    const rp = Math.hypot(x - CRATER.x, z - CRATER.z) / CRATER.r
+    if (rp < 1.02 && h < 2) {
+      const band = Math.floor(-h / 7) % 3
+      const c = [[1.05, 0.9, 0.8], [0.82, 0.62, 0.52], [0.95, 0.78, 0.66]][Math.max(0, band)]!
+      const face = smooth(0.2, 0.5, slope)
+      tint.setRGB(c[0]! * (1 + face * 0.25), c[1]! * (1 + face * 0.3), c[2]! * (1 + face * 0.35))
+      mix[2] = Math.max(mix[2]!, face)
+    }
   },
   surfaceAt: () => 'sand',
   async build(k) {
@@ -205,7 +238,9 @@ export const mars: TrackDef = {
     place(k, locks, surface('paint'))
 
     lavaTube(k, c.branches[1]!)
-    craterBowl(k)
+    const pit = miningPit(k)
+    const bridge = robotBridge(k, c.branches[2]!)
+    k.onFrame((f) => { pit(f.time, f.dt); bridge(f) })
 
     // the glass tube: hoops and panes over the raised road
     const tube = new Mesher()
@@ -415,27 +450,208 @@ function lavaTube(k: BuildKit, tube: Circuit): void {
  * banked sweep, and a push along the road for anyone riding high on the
  * outside, so the brave line round the wall slings you on to the launch.
  */
-function craterBowl(k: BuildKit): void {
-  const c = k.circuit
-  const wall = new Mesher()
-  const zones: Zone[] = []
-  for (let i = 0; i < c.count; i++) {
-    const p = c.samples[i]!
-    if (Math.hypot(p.x - CRATER.x, p.z - CRATER.z) > 90 || Math.abs(c.banks[i]!) < 0.16 || c.gap[i]) continue
-    const r = c.rights[i]!, t = c.tangents[i]!, half = c.widths[i]! / 2, yaw = Math.atan2(-t.x, -t.z)
-    // the outside of the bend is the high side of the bank
-    const sd = Math.sign(c.banks[i]!) || 1, rise = half * Math.tan(Math.abs(c.banks[i]!))
-    if (i % 2 === 0) {
-      wall.box(3, rise + 5, 2.6, p.x + r.x * sd * (half + 1.4), p.y + (rise + 5) / 2 - 1.5, p.z + r.z * sd * (half + 1.4), 0x9a4a2a, yaw, 0, -sd * 0.35)
-      if (i % 6 === 0) wall.box(0.5, 0.3, 2.8, p.x + r.x * sd * (half - 0.4), p.y + rise + 0.1, p.z + r.z * sd * (half - 0.4), 0xf0e6d8, yaw)
-    }
-    if (i % 8 === 0) {
-      const lat = sd * half * 0.55
-      const z: Zone = { x: p.x + r.x * lat, z: p.z + r.z * lat, r: 0, hx: half * 0.45, hz: 9, cos: Math.cos(yaw), sin: Math.sin(yaw), y0: p.y - 2, y1: p.y + rise + 4, vx: -Math.sin(yaw) * 8, vz: -Math.cos(yaw) * 8, on: true }
-      k.world.zones.push(z)
-      zones.push(z)
+
+/**
+ * The mine: the crater dug out as a terraced open pit. Haul trucks lap the
+ * floor, a bucket-wheel excavator chews at the west benches, and conveyors
+ * carry ore up and out over the rim.
+ */
+function miningPit(k: BuildKit): (t: number, dt: number) => void {
+  const { world: w, root, d } = k
+  const C = CRATER
+  const metal = surface('paint', { rough: 0.55, metal: 0.4 })
+  // bench edges: a line of yellow marker posts round each terrace lip
+  const marks = new Mesher()
+  for (let ring = 0; ring < 5; ring++) {
+    const rr = C.r * (0.95 - ring * 0.12)
+    for (let q = 0; q < 40; q++) {
+      const a = (q / 40) * Math.PI * 2, x = C.x + Math.cos(a) * rr, z = C.z + Math.sin(a) * rr
+      if (d.roadGap(x, z) < 6) continue
+      marks.post(0.18, 0.18, 1.4, x, w.terrainAt(x, z), z, q % 2 ? 0xf0c020 : 0x2a2a2a, 4)
     }
   }
-  place(k, wall, surface('rock', { rough: 0.9 }))
-  zoneFx(k, zones, 0xffb07a, 0.6, 30)
+  place(k, marks, surface('paint'))
+
+  // the excavator: tracks, a cab and a long boom with a turning bucket wheel
+  const ex = { x: C.x - 70, z: C.z + 26 }
+  const ey = w.terrainAt(ex.x, ex.z)
+  const body = new Mesher()
+  body.box(16, 4, 10, 0, 2, 0, 0x3a3a3c)
+  body.box(12, 7, 8, 0, 7.5, 0, 0xe8a020)
+  body.box(5, 4, 5, -3, 13, 0, 0xe8e2d0)
+  body.bar(new THREE.Vector3(4, 9, 0), new THREE.Vector3(30, 16, 0), 1.6, 0xe8a020, 4)
+  body.bar(new THREE.Vector3(-4, 14, 0), new THREE.Vector3(-22, 10, 0), 1.2, 0xe8a020, 4)
+  body.box(6, 6, 6, -24, 8, 0, 0x5a5a5c)
+  const exM = new THREE.Mesh(body.build(), metal)
+  exM.position.set(ex.x, ey, ex.z)
+  exM.rotation.y = 0.6
+  exM.castShadow = true
+  root.add(exM)
+  const wheel = new THREE.Group()
+  const wm = new Mesher()
+  wm.add(new THREE.TorusGeometry(7, 0.7, 8, 24), new THREE.Matrix4(), 0xc84a1a)
+  for (let q = 0; q < 10; q++) {
+    const a = (q / 10) * Math.PI * 2
+    wm.box(2.4, 2, 2.6, Math.cos(a) * 7.6, Math.sin(a) * 7.6, 0, 0x8a8a8c, 0, a)
+    wm.bar(new THREE.Vector3(0, 0, 0), new THREE.Vector3(Math.cos(a) * 7, Math.sin(a) * 7, 0), 0.3, 0x5a5a5c, 4)
+  }
+  wheel.add(new THREE.Mesh(wm.build(), metal))
+  // at the boom's tip
+  const tip = new THREE.Vector3(30, 16, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.6)
+  wheel.position.set(ex.x + tip.x, ey + tip.y, ex.z + tip.z)
+  wheel.rotation.y = 0.6 + Math.PI / 2
+  root.add(wheel)
+  w.addBox(ex.x, ex.z, 9, 6, -0.6)
+
+  // conveyors: a long belt from the floor up over the north-west rim, ore riding it
+  const belts: { a: THREE.Vector3; b: THREE.Vector3; ore: THREE.InstancedMesh }[] = []
+  const frame = new Mesher()
+  for (const [ax, az, bx, bz] of [[C.x - 30, C.z - 40, C.x - 150, C.z - 120], [C.x + 10, C.z + 40, C.x - 40, C.z + 170]] as const) {
+    const a = new THREE.Vector3(ax, w.terrainAt(ax, az) + 6, az), b = new THREE.Vector3(bx, Math.max(w.terrainAt(bx, bz), 0) + 26, bz)
+    frame.bar(a, b, 1.6, 0x4a4a4c, 4)
+    const n = Math.ceil(a.distanceTo(b) / 14)
+    for (let q = 0; q <= n; q++) {
+      const p = a.clone().lerp(b, q / n), g = w.terrainAt(p.x, p.z)
+      if (p.y - g > 1.5) frame.bar(new THREE.Vector3(p.x, g, p.z), new THREE.Vector3(p.x, p.y - 0.8, p.z), 0.35, 0x8a8a8c, 4)
+    }
+    const ore = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.9, 0), new THREE.MeshStandardMaterial({ color: 0x6a3a2a, roughness: 1 }), 40)
+    root.add(ore)
+    belts.push({ a, b, ore })
+  }
+  place(k, frame, metal)
+
+  // haul trucks: they lap the pit floor, crossing the road at the bottom
+  const trucks: { m: THREE.Group; s: Solid; ph: number }[] = []
+  for (let q = 0; q < 3; q++) {
+    const tm = new Mesher()
+    tm.box(7, 3, 12, 0, 3.2, 0, 0xf0c020)
+    tm.box(7.4, 3.4, 7, 0, 6.2, -2, 0xe0b010)
+    tm.box(5, 2.4, 3, 0, 5.6, 5.4, 0xe8e2d0)
+    for (const [sx, sz] of [[-3.4, -4], [3.4, -4], [-3.4, 4], [3.4, 4]]) tm.add(new THREE.CylinderGeometry(1.9, 1.9, 1.4, 14), trs(sx!, 1.9, sz!, 0, 1, 0, Math.PI / 2), 0x1e1e20)
+    const g = new THREE.Group()
+    const mesh = new THREE.Mesh(tm.build(), metal)
+    mesh.castShadow = true
+    g.add(mesh)
+    root.add(g)
+    const s: Solid = { x: 0, z: 0, r: 0, hx: 3.8, hz: 6.2, cos: 1, sin: 0, top: 1e6 }
+    w.movers.push(s)
+    trucks.push({ m: g, s, ph: q * 2.1 })
+  }
+  const dmy = new THREE.Object3D()
+  return (t, dt) => {
+    wheel.rotateZ(dt * 0.6)
+    for (const b of belts) {
+      for (let q = 0; q < 40; q++) {
+        const u = (q / 40 + t * 0.03) % 1
+        dmy.position.copy(b.a).lerp(b.b, u)
+        dmy.position.y += 1.2
+        dmy.rotation.set(q, q * 2, 0)
+        dmy.updateMatrix()
+        b.ore.setMatrixAt(q, dmy.matrix)
+      }
+      b.ore.instanceMatrix.needsUpdate = true
+    }
+    // the trucks drive a slow oval round the pit floor
+    for (const tr of trucks) {
+      const a = t * 0.12 + tr.ph
+      const x = C.x + Math.cos(a) * 46, z = C.z + Math.sin(a) * 34
+      const yaw = Math.atan2(-Math.sin(a) * 46, Math.cos(a) * 34)
+      tr.m.position.set(x, w.terrainAt(x, z), z)
+      tr.m.rotation.y = yaw
+      tr.s.x = x; tr.s.z = z
+      tr.s.cos = Math.cos(yaw); tr.s.sin = Math.sin(yaw)
+    }
+  }
+}
+
+/**
+ * The robot bridge: a straight road across the pit that robots are still
+ * building. On lap 1 it's shut, arms welding along it. From lap 2 it's open,
+ * but two of its sections are panels that robot arms swing in and out:
+ * in place for a few seconds, then lifted away again. Time it and it's the
+ * quickest way across; miss it and you drop into the pit.
+ */
+function robotBridge(k: BuildKit, br: Circuit): (f: FrameInfo) => void {
+  const { world: w, root } = k
+  br.bridged = true
+  const metal = surface('paint', { rough: 0.5, metal: 0.4 })
+  // the two gaps the panels fill
+  const gaps: { i0: number; i1: number }[] = []
+  for (let i = 1; i < br.count; i++) if (br.gap[i] && !br.gap[i - 1]) { let j = i; while (j < br.count - 1 && br.gap[j + 1]) j++; gaps.push({ i0: i, i1: j }) }
+  const panels = gaps.map((g, q) => {
+    const a = br.samples[Math.max(0, g.i0 - 1)]!, b = br.samples[Math.min(br.count - 1, g.i1 + 1)]!
+    const len = Math.hypot(b.x - a.x, b.z - a.z) + 3
+    const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, y: (a.y + b.y) / 2 }
+    const t = br.tangents[g.i0]!, r = br.rights[g.i0]!, yaw = Math.atan2(t.x, t.z)
+    const deck = movingDeck(k, br.widths[g.i0]! - 0.5, len, 0x6a6e74, 0xff7a4a)
+    // the arm: a tower beside the gap with a long jib that carries the panel
+    const side = q % 2 ? 1 : -1
+    const base = { x: mid.x + r.x * side * 34, z: mid.z + r.z * side * 34 }
+    const gy = w.terrainAt(base.x, base.z)
+    const tower = new Mesher()
+    tower.box(5, mid.y + 14 - gy, 5, base.x, (mid.y + 14 + gy) / 2, base.z, 0xe8e2d0)
+    tower.box(6, 3, 6, base.x, mid.y + 15, base.z, 0xff7a4a)
+    place(k, tower, metal)
+    w.addPost(base.x, base.z, 3.5)
+    const jib = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, 1), new THREE.MeshStandardMaterial({ color: 0xff7a4a, roughness: 0.5, metalness: 0.4 }))
+    root.add(jib)
+    // a warning lamp on each end of the gap
+    const lampMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.6, 0.2), toneMapped: false })
+    for (const e of [a, b]) for (const s of [-1, 1]) {
+      const lm = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 6), lampMat)
+      lm.position.set(e.x + r.x * s * (br.widths[g.i0]! / 2 + 0.6), e.y + 1.6, e.z + r.z * s * (br.widths[g.i0]! / 2 + 0.6))
+      root.add(lm)
+    }
+    return { deck, mid, yaw, r, side, base, top: mid.y + 15, jib, lampMat, ph: q * 4.5, ya: a.y, yb: b.y }
+  })
+  // lap 1: a barrier and a sign across the bridge's start
+  const s0 = br.samples[3]!, t0 = br.tangents[3]!, r0 = br.rights[3]!, yaw0 = Math.atan2(-t0.x, -t0.z)
+  const bar = new Mesher()
+  bar.box(br.widths[3]! + 2, 1.2, 0.8, s0.x, s0.y + 0.9, s0.z, 0xff7a4a, yaw0)
+  for (let q = -2; q <= 2; q++) bar.box(0.6, 1.4, 0.9, s0.x + r0.x * q * 3.4, s0.y + 0.7, s0.z + r0.z * q * 3.4, 0xe8e2d0, yaw0)
+  const barM = place(k, bar, metal)
+  const barriers: Solid[] = []
+  for (let q = -2; q <= 2; q++) { const sx = s0.x + r0.x * q * 3.6, sz = s0.z + r0.z * q * 3.6; const sd: Solid = { x: sx, z: sz, r: 2.2, top: 1e6 }; barriers.push(sd); w.movers.push(sd) }
+  // welding sparks along it on lap 1
+  const dot = softDot()
+  const sparks = Array.from({ length: 8 }, (_, q) => {
+    const i = Math.floor(((q + 0.5) / 8) * br.count), p = br.samples[i]!
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: 0x9ad8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }))
+    sp.position.set(p.x + br.rights[i]!.x * (q % 2 ? 4 : -4), p.y + 0.8, p.z + br.rights[i]!.z * (q % 2 ? 4 : -4))
+    sp.scale.setScalar(4)
+    root.add(sp)
+    return sp
+  })
+  const PERIOD = 9, IN = 6
+  return (f) => {
+    const open = f.lap >= 2
+    br.shut = !open
+    if (br.join) br.join.odds = open ? 0.5 : 0
+    barM.visible = !open
+    for (const sd of barriers) sd.r = open ? 0 : 2.2
+    sparks.forEach((sp, q) => { sp.material.opacity = !open && Math.sin(f.time * 23 + q * 5) > 0.3 ? 0.9 : 0 })
+    for (const p of panels) {
+      // in for six seconds, out for three: on lap 1 the panels stay out
+      const ph = (f.time + p.ph) % PERIOD
+      const inPlace = open ? (ph < IN ? 1 : 0) : 0
+      const moving = open ? (ph < 1 ? 1 - ph : ph > IN && ph < IN + 1 ? ph - IN : inPlace ? 0 : 1) : 1
+      const off = (1 - inPlace) * 30 + (inPlace ? moving * 30 : 0)
+      const lift = (1 - inPlace) * 8
+      const x = p.mid.x + p.r.x * p.side * off, z = p.mid.z + p.r.z * p.side * off
+      p.deck.set(x, z, p.yaw, p.ya + lift, p.yb + lift, 0, 0)
+      p.deck.pl.live = inPlace > 0 && moving < 0.05
+      // the jib from the tower top to the panel
+      const tx = p.base.x, tz = p.base.z, ty = p.top
+      const mx = (x + tx) / 2, mz = (z + tz) / 2, my = (p.ya + lift + 4 + ty) / 2
+      const L = Math.hypot(x - tx, z - tz, p.ya + lift + 4 - ty)
+      p.jib.position.set(mx, my, mz)
+      p.jib.lookAt(x, p.ya + lift + 4, z)
+      p.jib.scale.set(1, 1, L)
+      // the lamps: green while the panel is in, red while it's out, flashing as it moves
+      const warn = open && ph > IN - 1.5 && ph < IN
+      const green = open && inPlace && !warn
+      const blink = Math.sin(f.time * 12) > 0
+      p.lampMat.color.setRGB(green ? 0.3 : 4, green ? 4 : (warn && blink ? 2.5 : 0.4), green ? 0.6 : 0.2)
+    }
+  }
 }

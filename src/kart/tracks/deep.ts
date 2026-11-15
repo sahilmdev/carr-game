@@ -80,6 +80,8 @@ function tube(k: BuildKit, c: Circuit, strips: THREE.MeshBasicMaterial): void {
       if (along < 4 && Math.abs(p.y - q.y) < 6 && lat < (c.widths[i]! + o.widths[j]!) / 2 + 2) { shared[i] = 1; break }
     }
   }
+  // the big tubes draw their own glass
+  for (let i = 0; i < n; i++) if (c.tube[i]) shared[i] = 1
   const pos: number[] = [], nor: number[] = [], idx: number[] = []
   const up = new THREE.Vector3(0, 1, 0)
   const rows: number[] = []
@@ -164,6 +166,147 @@ function tube(k: BuildKit, c: Circuit, strips: THREE.MeshBasicMaterial): void {
   const sm = new THREE.Mesh(sg, strips)
   sm.frustumCulled = false
   root.add(sm)
+}
+
+/**
+ * The big tubes: 16 m of glass all the way round, the whole inside drivable.
+ * Glowing lane lines run along it at six angles so the walls and ceiling read
+ * as road, steel hoops ring it, and its lights fail on the last lap. In the
+ * sunken city the pressure gates (bulkheads across part of the circle) close
+ * off the way round, and close further from lap 2.
+ */
+function bigTubes(k: BuildKit, c: Circuit): (lap: number, total: number, t: number) => void {
+  const { root, world: w } = k
+  const n = c.count, SEG = 36
+  const glass = new THREE.MeshStandardMaterial({ color: 0x7fc8d8, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false })
+  glass.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+      gl_FragColor.a = 0.05 + pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 3.0) * 0.35;`)
+  }
+  glass.customProgramCacheKey = () => 'kart-bigtube'
+  const laneMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.9, 2.4, 2.8), toneMapped: false, side: THREE.DoubleSide })
+  const hoops = new Mesher(), legs = new Mesher()
+  // runs of tube samples
+  const runs: [number, number][] = []
+  for (let i = 0; i < n; i++) {
+    if (!c.tube[i] || c.tube[(i - 1 + n) % n]) continue
+    let j = i
+    while (c.tube[(j + 1) % n] && j - i < n) j++
+    runs.push([i, j])
+  }
+  for (const [i0, i1] of runs) {
+    const pos: number[] = [], nor: number[] = [], idx: number[] = []
+    const lane: number[] = [], lIdx: number[] = []
+    let rows = 0
+    for (let i = i0; i <= i1 + 1; i += 2) {
+      const q = Math.min(i, i1 + 1) % n, p = c.samples[q]!, r = c.rights[q]!, R = (c.tube[q] || c.tube[(q - 1 + n) % n]!) + 0.3
+      for (let s = 0; s <= SEG; s++) {
+        const a = (s / SEG) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a)
+        pos.push(p.x + r.x * sa * R, p.y + R - 0.3 - ca * R, p.z + r.z * sa * R)
+        nor.push(-r.x * sa, ca, -r.z * sa)
+      }
+      // six glowing lane lines along the tube: floor, walls, ceiling
+      for (let L = 0; L < 6; L++) {
+        const a = (L / 6) * Math.PI * 2 + Math.PI / 6, ca = Math.cos(a), sa = Math.sin(a), Rl = R - 0.35
+        for (const e of [-0.09, 0.09]) {
+          const ae = a + e / Rl
+          lane.push(p.x + r.x * Math.sin(ae) * Rl, p.y + R - 0.3 - Math.cos(ae) * Rl, p.z + r.z * Math.sin(ae) * Rl)
+        }
+        void ca; void sa
+      }
+      if (rows > 0) {
+        const b = (rows - 1) * (SEG + 1), e = rows * (SEG + 1)
+        for (let s = 0; s < SEG; s++) idx.push(b + s, e + s, b + s + 1, b + s + 1, e + s, e + s + 1)
+        for (let L = 0; L < 6; L++) {
+          const lb = (rows - 1) * 12 + L * 2, le = rows * 12 + L * 2
+          lIdx.push(lb, le, lb + 1, lb + 1, le, le + 1)
+        }
+      }
+      rows++
+      // a steel hoop every so often, legs down to the sea floor where it's high
+      if ((i - i0) % 16 === 0) {
+        const yaw = Math.atan2(-c.tangents[q]!.x, -c.tangents[q]!.z)
+        hoops.add(new THREE.TorusGeometry(R + 0.2, 0.28, 6, 40), trs(p.x, p.y + R - 0.3, p.z, yaw, 1), 0x3a4652)
+        const ground = w.terrainAt(p.x, p.z)
+        if (p.y - ground > 3 && (i - i0) % 48 === 0) for (const sd of [-1, 1]) legs.bar(new THREE.Vector3(p.x + r.x * sd * R * 0.6, p.y - 0.5, p.z + r.z * sd * R * 0.6), new THREE.Vector3(p.x + r.x * sd * (R * 0.6 + 4), ground - 1, p.z + r.z * sd * (R * 0.6 + 4)), 0.6, 0x4a525c, 8)
+      }
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3))
+    g.setIndex(idx)
+    const m = new THREE.Mesh(g, glass)
+    m.frustumCulled = false
+    m.renderOrder = 3
+    m.userData['keep'] = true
+    root.add(m)
+    const lg = new THREE.BufferGeometry()
+    lg.setAttribute('position', new THREE.Float32BufferAttribute(lane, 3))
+    lg.setIndex(lIdx)
+    const lm = new THREE.Mesh(lg, laneMat)
+    lm.frustumCulled = false
+    lm.userData['keep'] = true
+    root.add(lm)
+  }
+  place(k, hoops, surface('metal'), false).userData['keep'] = true
+  if (!legs.empty) place(k, legs, surface('metal'))
+
+  // the pressure gates, in the last tube: bulkheads closing part of the circle
+  const last = runs[runs.length - 1]
+  const gates: { g: { i0: number; i1: number; a0: number; a1: number; spin: number }; base: [number, number]; mesh: THREE.Mesh; lamp: THREE.MeshBasicMaterial; R: number; len: number }[] = []
+  if (last) {
+    const [i0, i1] = last, len = i1 - i0
+    const plan: [number, number, number][] = [[0.22, -1.25, 1.25], [0.48, -3.1, -0.35], [0.74, 0.35, 3.1]]
+    const stripe = canvasTexture(128, 32, (g2, W, H) => {
+      g2.fillStyle = '#1a1e24'; g2.fillRect(0, 0, W, H)
+      g2.fillStyle = '#f2b21c'
+      for (let x = -H; x < W; x += 24) { g2.beginPath(); g2.moveTo(x, H); g2.lineTo(x + 12, H); g2.lineTo(x + 12 + H, 0); g2.lineTo(x + H, 0); g2.fill() }
+    })
+    stripe.wrapS = THREE.RepeatWrapping
+    for (const [u, a0, a1] of plan) {
+      const at = i0 + Math.floor(len * u), gi = { i0: at - 3, i1: at + 3, a0, a1, spin: 0 }
+      c.tubeGates.push(gi)
+      const p = c.samples[at]!, R = c.tube[at]!, yaw = Math.atan2(-c.tangents[at]!.x, -c.tangents[at]!.z)
+      // a thick ring sector across the blocked part of the circle
+      const geo = new THREE.RingGeometry(1.2, R + 0.2, 32, 1, 0, a1 - a0)
+      const lampMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.6, 0.2), toneMapped: false })
+      const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: stripe, roughness: 0.5, metalness: 0.4, side: THREE.DoubleSide }))
+      const grp = new THREE.Group()
+      grp.add(mesh)
+      const edge = new THREE.Mesh(new THREE.TorusGeometry(R - 0.2, 0.25, 6, 32, a1 - a0), lampMat)
+      grp.add(edge)
+      grp.position.set(p.x, p.y + R - 0.3, p.z)
+      grp.rotation.set(0, yaw, 0)
+      // ring angles start on +x and run counter-clockwise; the tube's 0 is straight down
+      mesh.rotation.z = -Math.PI / 2 + a0
+      edge.rotation.z = -Math.PI / 2 + a0
+      grp.userData['keep'] = true
+      mesh.userData['keep'] = true
+      root.add(grp)
+      gates.push({ g: gi, base: [a0, a1], mesh, lamp: lampMat, R: R + 0.2, len: a1 - a0 })
+    }
+  }
+  return (lap, total, t) => {
+    const last2 = total > 1 && lap >= total
+    // from lap 2 the gates close a little further round the circle
+    const grow = lap >= 2 ? 0.25 : 0
+    for (const gt of gates) {
+      const mid = (gt.base[0] + gt.base[1]) / 2, half = (gt.base[1] - gt.base[0]) / 2 + grow
+      gt.g.a0 = Math.max(-Math.PI + 0.02, mid - half)
+      gt.g.a1 = Math.min(Math.PI - 0.02, mid + half)
+      const len = gt.g.a1 - gt.g.a0
+      if (Math.abs(gt.len - len) > 0.01) {
+        gt.len = len
+        gt.mesh.geometry.dispose()
+        gt.mesh.geometry = new THREE.RingGeometry(1.2, gt.R, 32, 1, 0, len)
+        gt.mesh.rotation.z = -Math.PI / 2 + gt.g.a0
+      }
+      gt.lamp.color.setRGB(Math.sin(t * 6) > 0 ? 4 : 1.2, 0.5, 0.15)
+    }
+    // the lane lights fail on the last lap: they flicker and dim
+    const flick = last2 ? (Math.sin(t * 13) > 0.6 ? 0.25 : 0.7 + Math.sin(t * 3) * 0.2) : 1
+    laneMat.color.setRGB(0.9 * flick, 2.4 * flick, 2.8 * flick)
+  }
 }
 
 /** Corals in four forms, built from a few shapes and spread over the reefs. */
@@ -302,44 +445,56 @@ function bones(k: BuildKit, from: number): void {
  * (it's floaty down here), climb out past the bones of something enormous,
  * and home through the sunken city or the narrow maintenance tube in the kelp.
  *
- * Lap 2: the tube springs leaks and water lies on the deck; the lights start
+ * Lap 2: the lights start
  * to fail. Last lap: red emergency lighting, and the whale comes close.
  */
 const TUBE = { raised: true, rail: 'LR' } as const
+/** The big tubes: 16 m across, drive anywhere round the inside. */
+const BIG = { raised: true, rail: '', w: 14, tube: 8, deck: 'glass' } as const
 
 const POINTS: TrackPoint[] = [
   // 0: out of the station's hangar
   [0, 22, 0, TUBE],
-  [190, 22, -14, { ...TUBE, pad: 0 }],
-  [350, 26, -68, { ...TUBE, items: true }],
-  [486, 30, -176, TUBE],
-  [567, 32, -338, TUBE], // 4: the wreck road leaves here (the rail opens where it splits)
-  // 5: round the galleon
+  // 1: the first big tube: gentle and straight to start (learn to ride up the
+  // walls), then fast, diving and climbing as it bends round to the galleon
+  [150, 22, -10, { ...BIG, pad: 0 }],
+  [262, 23, 44, { ...BIG, items: true }],
+  [392, 16, 34, BIG],
+  [446, 12, -36, BIG],
+  [420, 26, -120, { ...BIG, pad: 0 }],
+  [486, 30, -176, BIG],
+  [567, 32, -338, TUBE], // 6: the wreck road leaves here (the rail opens where it splits)
+  // 7: round the galleon
   [513, 28, -513, TUBE],
+  [445, 25, -572, TUBE],
   [378, 22, -608, { ...TUBE, deck: 'glass' }],
-  [216, 16, -594, { ...TUBE, deck: 'glass' }], // 7: the wreck road rejoins
-  // 8: the glass chute down into the trench
+  [216, 16, -594, TUBE], // 8: the wreck road rejoins (the big tube ends just before it)
+  // 9: the glass chute down into the trench
   [54, 0, -540, { ...TUBE, deck: 'glass' }],
   [-81, -20, -432, { ...TUBE, deck: 'glass', pad: 0 }],
   [-176, -34, -324, TUBE],
-  // 11: the break in the tube: jump it
+  // 12: the break in the tube: jump it
   [-250, -34, -240, TUBE],
   [-300, -28, -190, { raised: true, gap: true }],
   [-342, -35, -150, { ...TUBE, w: 20 }],
-  // 14: the whirlpool basin: wide open, a vortex across the road
+  // 15: the whirlpool basin: wide open, a vortex across the road
   [-378, -30, -72, { ...TUBE, w: 30 }],
   [-400, -20, 0, { ...TUBE, items: true }],
-  [-350, 0, 135, TUBE], // 16: the maintenance tube leaves here
-  // 16: through the sunken city and home
-  [-216, 12, 230, { ...TUBE, deck: 'glass' }],
-  [-81, 20, 230, { ...TUBE, deck: 'glass' }],
-  [-40, 22, 110, TUBE], // 19: the maintenance tube rejoins
+  [-350, 0, 135, TUBE], // 17: the maintenance tube leaves here
+  // 18: the technical tube through the sunken city: pressure gates close off
+  // part of the way round, and you have to go round them
+  [-250, 12, 238, BIG],
+  [-150, 2, 340, BIG],
+  [-30, 14, 392, BIG],
+  [80, 22, 296, BIG],
+  [64, 24, 172, BIG],
+  [36, 22, 86, TUBE], // the maintenance tube rejoins
 ]
 
 export const deep: TrackDef = {
   id: 'deep',
   name: 'Deep Blue',
-  news: ['THE TUBE IS LEAKING', 'EMERGENCY POWER'],
+  news: ['THE GATES ARE CLOSING', 'EMERGENCY POWER'],
   ambience: 'underwater',
   width: 17,
   bank: 1.4,
@@ -353,7 +508,7 @@ export const deep: TrackDef = {
   terrain: { layers: ['coast_sand_01', 'coral_gravel', 'rock_pitted_mossy', 'volcanic_rock_tiles'], tile: [18, 12, 22, 26], tints: [0xc8d8cc, 0xd0dcc8, 0xa8c4b8, 0x88a8a8] },
   look: {
     tod: 'midday', generatedSky: true, noSky: true, fog: [0.02, 0.2, 0.3], fogDensity: 0.0034, fogBase: 40, fogFall: 0.0012, sunGlow: 0,
-    exposure: 1, sun: 0.9, hemi: 0.75, env: 0.16, bloom: 0.22, caustics: 0.34, headlights: 0.8, grade: [1.2, 1.12, 0, 0.002, 0.008, 0.94, 1.03, 1.06, 0.5],
+    exposure: 1, sun: 0.9, hemi: 0.75, env: 0.16, bloom: 0.22, caustics: 0.34, headlights: 0, grade: [1.2, 1.12, 0, 0.002, 0.008, 0.94, 1.03, 1.06, 0.5],
   },
   points: POINTS,
   // underwater, everything is lighter: jumps float
@@ -363,7 +518,7 @@ export const deep: TrackDef = {
   branches: [
     {
       // straight through the galleon's broken ribs: shorter, and narrow
-      name: 'Wreck', from: 4, to: 7, odds: 0.45,
+      name: 'Wreck', from: 7, to: 11, odds: 0.45,
       points: [
         [486, 30, -405, { ...TUBE, w: 13 }],
         [405, 24, -486, { ...TUBE, w: 13 }],
@@ -372,16 +527,18 @@ export const deep: TrackDef = {
     },
     {
       // the maintenance tube through the kelp: steel, narrow, boost strips
-      name: 'Maintenance tube', from: 16, to: 19, odds: 0.45,
+      name: 'Maintenance tube', from: 20, to: 26, odds: 0.4,
       points: [
         [-243, 10, 120, { ...TUBE, w: 11, pad: 0 }],
-        [-135, 18, 120, { ...TUBE, w: 11 }],
+        [-160, 18, 168, { ...TUBE, w: 11 }],
+        [-70, 12, 206, { ...TUBE, w: 11 }],
+        [0, 18, 150, { ...TUBE, w: 11 }],
       ],
     },
     {
       // the high road: a glass deck above the trench, over the broken tube.
       // Only the vents at its foot throw you up onto it
-      name: 'Vent field', from: 9, to: 13, odds: 0.35,
+      name: 'Vent field', from: 13, to: 17, odds: 0.35,
       points: [
         [-96, -21, -416, { raised: true, w: 16, rail: '', deck: 'glass' }],
         [-108, -21, -402, { raised: true, w: 16, rail: '', deck: 'glass' }],
@@ -416,6 +573,8 @@ export const deep: TrackDef = {
     waterDome(k)
     const strips = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 2.6, 2.8), toneMapped: false, side: THREE.DoubleSide })
     for (const path of c.all) tube(k, path, strips)
+    const big = bigTubes(k, c)
+    k.onFrame((f) => big(f.lap, f.totalLaps, f.time))
     station(k)
     wreckRibs(k, c.branches[0]!)
     gantry(k, 'Deep Blue', '#2fd6d0')
@@ -572,19 +731,6 @@ export const deep: TrackDef = {
 
     drift(k, 340, 0xc8f0f0, 0.14, 0.6)
 
-    // leaks: water lying on the deck from lap 2 (slippery and slow), with spray from the seams
-    const leaks = [0.18, 0.42, 0.7, 0.9].map((u) => { const p = c.samples[Math.floor(c.count * u)]!; return { x: p.x, z: p.z, r: 9, surface: 'mud' as const, on: false } })
-    w.patches.push(...leaks)
-    const leakMat = new THREE.MeshStandardMaterial({ color: 0x9adce4, roughness: 0.04, transparent: true, opacity: 0, depthWrite: false })
-    for (const lk of leaks) {
-      const i = c.track(lk.x, lk.z, 0, c.count), p = c.samples[i]!
-      const m = new THREE.Mesh(new THREE.CircleGeometry(lk.r, 24), leakMat)
-      m.rotation.x = -Math.PI / 2
-      m.position.set(p.x, p.y + 0.08, p.z)
-      m.scale.set(0.8, 1.2, 1)
-      root.add(m)
-    }
-
     const col = new THREE.Color()
     const currents = deepCurrents(k)
     k.onFrame((f) => currents(f.lap, f.totalLaps, f.time))
@@ -621,8 +767,6 @@ export const deep: TrackDef = {
         a.m.position.set(a.c.x + Math.sin(u) * a.r, a.y + Math.sin(u * 2.3) * 3, a.c.z + Math.cos(u) * a.r)
         a.m.rotation.set(0, u + Math.PI / 2 + Math.sin(t * 2.2 + a.ph) * 0.07, 0)
       }
-      for (const lk of leaks) lk.on = f.lap >= 2
-      leakMat.opacity = f.lap >= 2 ? 0.5 : 0
       // the power goes as the race goes on: blue, then amber, then red
       const fail = (f.lap - 1) / Math.max(1, f.totalLaps - 1)
       col.setRGB(1.2 + fail * 2, 2.6 - fail * 2.1, 2.8 - fail * 2.5)
@@ -688,7 +832,7 @@ function wreckRibs(k: BuildKit, wreck: Circuit): void {
 function deepCurrents(k: BuildKit): (lap: number, total: number, time: number) => void {
   const c = k.circuit, P = deep.points
   const at = (n: number) => c.track(P[n]![0], P[n]![2], 0, c.count, P[n]![1])
-  const stretches = [[1, 3], [8, 10], [15, 17]].map(([a, b]) => roadZones(k, c, at(a!), at(b!), 12))
+  const stretches = [[1, 3], [8, 10], [12, 14]].map(([a, b]) => roadZones(k, c, at(a!), at(b!), 12))
   const g = findGap(c, -300, -190)
   const gapZones = roadZones(k, c, g.i0 - 10, g.i1 + 6, 6, true)
   const all = [...stretches.flat(), ...gapZones]
@@ -696,7 +840,7 @@ function deepCurrents(k: BuildKit): (lap: number, total: number, time: number) =
   // bubble vents along the trench, in the left lane
   const vents: { z: Zone; fx: THREE.Points }[] = []
   for (const u of [0.25, 0.5, 0.75]) {
-    const i = Math.round(at(9) + (at(11) - at(9)) * u), p = c.samples[i]!, r = c.rights[i]!, lat = -c.widths[i]! * 0.25
+    const i = Math.round(at(12) + (at(14) - at(12)) * u), p = c.samples[i]!, r = c.rights[i]!, lat = -c.widths[i]! * 0.25
     const z: Zone = { x: p.x + r.x * lat, z: p.z + r.z * lat, r: 3.4, y0: p.y - 2, y1: p.y + 3, lift: 7.5, on: true }
     k.world.zones.push(z)
     const n = 60, pos = new Float32Array(n * 3)
@@ -739,7 +883,7 @@ function deepCurrents(k: BuildKit): (lap: number, total: number, time: number) =
  */
 function whirlpool(k: BuildKit): void {
   const c = k.circuit, P = deep.points
-  const i = c.track(P[14]![0], P[14]![2], 0, c.count, P[14]![1]), p = c.samples[i]!
+  const i = c.track(P[18]![0], P[18]![2], 0, c.count, P[18]![1]), p = c.samples[i]!
   const R = 22
   const z: Zone = { x: p.x, z: p.z, r: R, y0: p.y - 3, y1: p.y + 12, swirl: 7, pull: 1.5, air: false, on: true }
   k.world.zones.push(z)

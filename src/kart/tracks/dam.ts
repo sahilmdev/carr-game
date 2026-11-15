@@ -79,60 +79,70 @@ const POINTS: TrackPoint[] = [
   [226, 24, 304],
   // 9: first hairpin, then the second leg back south
   // (the hairpins are opened out: tighter than the road is wide, it folded over itself)
-  [254, 26, 256, { bank: 4, w: 20 }],
+  [228, 25, 268, { w: 20 }],
+  [254, 26, 240, { bank: 4, w: 20 }],
+  [280, 28, 268, { w: 20 }],
   [282, 29, 304],
   [282, 32, 370],
   [278, 35, 424],
-  // 13: second hairpin, then the long third leg north
-  [306, 37, 480, { bank: 4, w: 20 }],
+  // 15: second hairpin, then the long third leg north
+  [280, 36, 468, { w: 20 }],
+  [306, 37, 494, { bank: 4, w: 20 }],
+  [332, 39, 468, { w: 20 }],
   [334, 40, 424],
   [330, 44, 360, { pad: 0 }],
   [326, 48, 280],
   [300, 52, 200],
   [250, 56, 120],
   [205, 59, 60], // 19: the service bridge leaves here
-  // 20: onto the dam crest, across the top of the arch
+  // 24: onto the dam crest, across the top of the arch
   [182, CREST, 6, { rail: 'LR' }],
   [120, CREST, crestZ(120), { raised: true, rail: 'LR' }],
   [40, CREST, crestZ(40), { raised: true, rail: 'LR', items: true }],
   [-40, CREST, crestZ(-40), { raised: true, rail: 'LR' }],
   [-120, CREST, crestZ(-120), { raised: true, rail: 'LR' }],
   [-184, CREST, 4, { rail: 'LR' }],
-  // 26: the service bridge rejoins; down the spillway channel cut through the rock
+  // 30: the service bridge rejoins; down the spillway channel cut through the rock
   [-214, 61, 40],
   [-206, 58, 92, { pad: 0 }],
   [-176, 54, 132],
-  // 29: the lip: a ski-jump of concrete over the gorge, then wings
+  // 33: the lip: a ski-jump of concrete over the gorge, then wings
   [-146, 54, 158, { raised: true, w: 20 }],
   [-136, 55, 166, { raised: true, gap: true, glide: true }],
   [-112, 47, 214, { raised: true, gap: true, glide: true }],
   [-90, 39, 266, { raised: true, gap: true, glide: true }],
   [-77, 33, 298, { raised: true, gap: true, glide: true }],
-  // 34: the landing ramp, down to the power house
+  // 38: the landing ramp, down to the power house
   [-66, 28, 330, { raised: true, w: 28 }],
   [-58, 16, 392, { raised: true, w: 22 }],
   on(-58, 450, 0.4, { items: true }),
-  // 37: through the turbine hall
+  // 41: through the turbine hall
   on(-62, 500),
   [-66, 4.8, 540, { raised: true, pad: 0, rail: 'LR' }],
-  // 39: the broken bridge over the side canyon: only a boost (or nitro, or a
+  // 43: the broken bridge over the side canyon: only a boost (or nitro, or a
   // drift boost) carries you over; arrive at plain top speed and you drop in
   [-70, 8.2, 566, { raised: true, rail: 'LR' }],
   [-72, 11.5, 600, { raised: true, gap: true }],
   [-74, 9.5, 624, { raised: true, gap: true }],
   [-76, 7.5, 656, { raised: true, rail: 'LR' }],
-  // 43: the meander, round the west side of the knoll (the flood channel leaves here)
+  // 47: the meander, round the west side of the knoll (the flood channel leaves here)
   on(-108, 692),
   on(-170, 680, 0.5),
   on(-230, 730, 0.5, { items: true }),
   on(-232, 800, 0.5),
   on(-180, 850),
-  // 48: into town (the flood channel rejoins here), and over the river bridge
+  // 52: into town (the flood channel rejoins here), and over the river bridge
   on(-110, 882),
   on(-62, 925),
   [-38, 6, 958, { raised: true, rail: 'LR' }],
   [4, 6.5, 978, { raised: true, rail: 'LR' }],
   on(50, 968),
+]
+
+/** Inside each hairpin, between its two legs: cut down to just under the road. */
+const HAIRPINS = [
+  { x: 254, z: 288, rx: 22, rz: 40, y: 24 },
+  { x: 306, z: 452, rx: 22, rz: 40, y: 35 },
 ]
 
 export const dam: TrackDef = {
@@ -154,12 +164,14 @@ export const dam: TrackDef = {
     tod: 'midday', fog: [0.74, 0.8, 0.86], fogDensity: 0.00055, fogBase: 20, fogFall: 0.01, sunGlow: 0.6,
     exposure: 1, sun: 1.15, hemi: 1, bloom: 0.25, shafts: 0.3, grade: [1.08, 1.06, 0, 0.004, 0.01, 1.02, 1, 0.98, 0.28],
   },
+  // no barrier booms on the side roads here: they looked wrong on these routes
+  booms: false,
   points: POINTS,
   branches: [
     {
       // the old service bridge across the face of the dam: narrow, no rails, a
       // long way down. Straighter than the crest, with boost strips.
-      name: 'Service bridge', from: 19, to: 27, odds: 0.4,
+      name: 'Service bridge', from: 23, to: 31, odds: 0.4,
       points: [
         [150, 52, 22, { raised: true, w: 11, deck: 'steel' }],
         [60, 50, 16, { raised: true, w: 11, deck: 'steel', pad: 0 }],
@@ -170,7 +182,7 @@ export const dam: TrackDef = {
     },
     {
       // the flood channel: shut on the first lap, a wet shortcut after
-      name: 'Flood channel', from: 43, to: 48, odds: 0,
+      name: 'Flood channel', from: 47, to: 52, odds: 0,
       points: [
         [-92, 2.4, 712, { w: 15 }],
         [-94, 2.4, 780, { w: 15 }],
@@ -183,7 +195,14 @@ export const dam: TrackDef = {
     const g = profile(x, z)
     // rock texture on the walls, a little roll on the floor
     const steep = smooth(10, 50, g)
-    return g + ridged2(x * 0.02, z * 0.02, 4) * 6 * steep + n * (1.5 + steep * 3)
+    let h = g + ridged2(x * 0.02, z * 0.02, 4) * 6 * steep + n * (1.5 + steep * 3)
+    // the insides of the two hairpins are cut away to road level, so you can see
+    // round them (a bank used to hide the bend and the next leg poked out of it)
+    for (const hp of HAIRPINS) {
+      const d = Math.hypot((x - hp.x) / hp.rx, (z - hp.z) / hp.rz)
+      if (d < 1.4) h = THREE.MathUtils.lerp(Math.min(h, hp.y), h, smooth(0.9, 1.4, d))
+    }
+    return h
   },
   splat(x, z, h, slope, roadDist, mix, tint) {
     const rock = smooth(0.42, 0.8, slope)
@@ -395,7 +414,8 @@ function buildTown(k: BuildKit): void {
       for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
         low = Math.min(low, w.terrainAt(x + u * hw * ca + v * hd * sa, z - u * hw * sa + v * hd * ca))
       }
-      list.push(trs(x, low + 2.4, z, yaw, s))
+      // (they stood 2.4 m up and floated: the models' bases sit a little above their origin)
+      list.push(trs(x, low - 0.9, z, yaw, s))
       fm.set(kd.name, list)
       w.addBox(x, z, kd.w * s / 2, kd.d * s / 2, yaw)
     }

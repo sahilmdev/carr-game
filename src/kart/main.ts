@@ -32,16 +32,28 @@ $('loading').remove()
 
 let toastTimer = 0
 
-/** Item icons, drawn as SVG so they stay sharp. */
+/**
+ * Item icons, drawn as SVG so they stay sharp: each a glossy badge in its own
+ * colour with a crisp white symbol, outlined so it reads at a glance.
+ */
+function badge(id: string, a: string, b: string, glyph: string): string {
+  return `<svg viewBox="0 0 64 64"><defs>`
+    + `<linearGradient id="bg${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`
+    + `<linearGradient id="gl${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`
+    + `<filter id="sh${id}" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="1.5" stdDeviation="1.2" flood-color="#000" flood-opacity="0.55"/></filter>`
+    + `</defs><rect x="4" y="4" width="56" height="56" rx="16" fill="url(#bg${id})" stroke="rgba(255,255,255,0.85)" stroke-width="2"/>`
+    + `<path d="M8 20 Q8 8 20 8 H44 Q56 8 56 20 V26 Q32 34 8 26 Z" fill="url(#gl${id})"/>`
+    + `<g filter="url(#sh${id})" stroke="#1a1a2a" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">${glyph}</g></svg>`
+}
 const ITEM_ICONS: Record<string, string> = {
-  comet: '<svg viewBox="0 0 64 64"><defs><linearGradient id="itc" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#ff4a8a" stop-opacity="0"/></linearGradient></defs><path d="M8 56 L40 20 L46 26 Z" fill="url(#itc)"/><circle cx="44" cy="20" r="11" fill="#ffd64a" stroke="#fff" stroke-width="2.5"/></svg>',
-  storm: '<svg viewBox="0 0 64 64"><path d="M14 30 a12 12 0 0 1 22 -10 a10 10 0 0 1 16 10 a8 8 0 0 1 -2 16 H18 a8 8 0 0 1 -4 -16 Z" fill="#5a6478" stroke="#fff" stroke-width="2.5"/><path d="M34 36 L26 50 H33 L28 60 L42 44 H35 L40 36 Z" fill="#ffe14a" stroke="#fff" stroke-width="1.5"/></svg>',
-  turbo: '<svg viewBox="0 0 64 64"><defs><linearGradient id="it1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6a0"/><stop offset="1" stop-color="#ff7a1a"/></linearGradient></defs><path d="M14 40 L34 10 L32 28 L50 24 L30 54 L32 36 Z" fill="url(#it1)" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>',
-  triple: '<svg viewBox="0 0 64 64"><g stroke="#fff" stroke-width="2" stroke-linejoin="round" fill="#ffb02a"><path d="M6 34 L18 14 L17 26 L28 23 L16 44 L17 32 Z"/><path d="M36 34 L48 14 L47 26 L58 23 L46 44 L47 32 Z"/><path d="M21 52 L33 32 L32 44 L43 41 L31 62 L32 50 Z" fill="#ffe070"/></g></svg>',
-  dart: '<svg viewBox="0 0 64 64"><defs><linearGradient id="it2" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#1a8cff" stop-opacity="0"/><stop offset="0.5" stop-color="#5ad8ff"/><stop offset="1" stop-color="#e8fbff"/></linearGradient></defs><path d="M8 56 L40 24" stroke="url(#it2)" stroke-width="8" stroke-linecap="round"/><path d="M36 16 L56 8 L48 28 Z" fill="#e8fbff" stroke="#5ad8ff" stroke-width="2"/></svg>',
-  seeker: '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="12" fill="#ff5a3a" stroke="#fff" stroke-width="2.5"/><ellipse cx="32" cy="32" rx="25" ry="9" fill="none" stroke="#ffb040" stroke-width="3" transform="rotate(-25 32 32)"/><circle cx="28" cy="28" r="4" fill="#fff" opacity="0.7"/></svg>',
-  mine: '<svg viewBox="0 0 64 64"><g stroke="#cfd6e0" stroke-width="4" stroke-linecap="round"><path d="M32 8v10M32 46v10M8 32h10M46 32h10M15 15l7 7M42 42l7 7M49 15l-7 7M22 42l-7 7"/></g><circle cx="32" cy="32" r="15" fill="#2a2f38" stroke="#cfd6e0" stroke-width="2.5"/><circle cx="32" cy="26" r="4" fill="#ff3a2a"/></svg>',
-  shield: '<svg viewBox="0 0 64 64"><defs><radialGradient id="it3"><stop offset="0.55" stop-color="#5ad8ff" stop-opacity="0.15"/><stop offset="1" stop-color="#8ae6ff" stop-opacity="0.9"/></radialGradient></defs><circle cx="32" cy="32" r="24" fill="url(#it3)" stroke="#e8fbff" stroke-width="2.5"/><path d="M32 18 L44 23 V33 C44 41 38 46 32 48 C26 46 20 41 20 33 V23 Z" fill="none" stroke="#fff" stroke-width="2.5"/></svg>',
+  turbo: badge('t', '#ffb02a', '#e8541a', '<path d="M36 10 L20 36 H31 L27 54 L44 26 H33 Z" fill="#fff"/>'),
+  triple: badge('r', '#ffd04a', '#e87a1a', '<path d="M18 12 L10 30 H16 L13 42 L22 26 H16 Z" fill="#fff"/><path d="M34 14 L26 32 H32 L29 44 L38 28 H32 Z" fill="#fff"/><path d="M50 18 L42 36 H48 L45 48 L54 32 H48 Z" fill="#fff"/>'),
+  dart: badge('d', '#4ad8ff', '#1a6ae8', '<path d="M14 50 L26 38" fill="none" stroke="#fff" stroke-width="5"/><path d="M14 50 L26 38" fill="none" stroke="#1a1a2a" stroke-width="1"/><path d="M50 14 L24 30 L34 40 Z" fill="#fff"/><path d="M24 30 L18 30 L22 36 Z M34 40 L34 46 L28 42 Z" fill="#cfefff"/>'),
+  seeker: badge('s', '#ff6a5a', '#c41a3a', '<circle cx="32" cy="32" r="18" fill="none" stroke="#fff" stroke-width="3"/><circle cx="32" cy="32" r="18" fill="none" stroke-width="0"/><path d="M32 8 V18 M32 46 V56 M8 32 H18 M46 32 H56" stroke="#fff" stroke-width="3.5"/><circle cx="32" cy="32" r="7" fill="#fff"/>'),
+  mine: badge('m', '#8a6aff', '#3a2a9a', '<g stroke="#fff" stroke-width="4"><path d="M32 12 V20 M32 44 V52 M12 32 H20 M44 32 H52 M18 18 L23 23 M41 41 L46 46 M46 18 L41 23 M23 41 L18 46"/></g><circle cx="32" cy="32" r="12" fill="#fff"/><circle cx="28" cy="28" r="3" fill="#ff4a4a" stroke-width="0"/>'),
+  shield: badge('h', '#5ae8c8', '#1a8a9a', '<path d="M32 10 L50 17 V31 C50 43 42 50 32 54 C22 50 14 43 14 31 V17 Z" fill="#fff"/><path d="M32 18 L42 22 V31 C42 38 37 42 32 45 Z" fill="#bff6ea" stroke-width="0"/>'),
+  comet: badge('c', '#ff7ad8', '#8a2ae8', '<path d="M10 54 L34 30" stroke="#fff" stroke-width="6"/><path d="M14 44 L30 28 M22 54 L38 38" stroke="#ffe0f6" stroke-width="3"/><circle cx="40" cy="24" r="12" fill="#fff"/><circle cx="36" cy="20" r="3" fill="#ffd0f0" stroke-width="0"/>'),
+  storm: badge('o', '#7a8aa8', '#2a3248', '<path d="M14 32 a11 11 0 0 1 18 -11 a10 10 0 0 1 18 7 a7 7 0 0 1 -1 14 H17 a7 7 0 0 1 -3 -10 Z" fill="#fff"/><path d="M34 38 L26 50 H33 L29 58 L40 44 H33 L37 38 Z" fill="#ffe04a"/>'),
 }
 const ITEM_LIST = Object.keys(ITEM_ICONS)
 let itemRoll = 0
@@ -306,7 +318,24 @@ $('end-other').addEventListener('click', () => { backToLobby(); lobby.openTracks
 $('end-replay').addEventListener('click', () => { app.startReplay() })
 $('replay-skip').addEventListener('click', () => app.stopReplay())
 $('cup-end-done').addEventListener('click', backToLobby)
-$('exit-btn').addEventListener('click', backToLobby)
+// the X asks first: quitting by accident throws a race away
+const quitEl = $('quit')
+let quitWasPaused = false
+function askQuit(): void {
+  if (!run) { backToLobby(); return }
+  quitWasPaused = !pauseEl.classList.contains('hidden')
+  app.setPaused(true)
+  quitEl.classList.remove('hidden')
+  ;($('quit-no') as HTMLButtonElement).focus()
+}
+function closeQuit(): void {
+  quitEl.classList.add('hidden')
+  if (!quitWasPaused) app.setPaused(false)
+}
+$('exit-btn').addEventListener('click', askQuit)
+$('quit-no').addEventListener('click', closeQuit)
+$('quit-yes').addEventListener('click', () => { quitEl.classList.add('hidden'); closePause(); backToLobby() })
+quitEl.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeQuit() } })
 
 const DEFAULT_TRACK = 'bay'
 const lobby = new Lobby({
@@ -427,7 +456,7 @@ function closePause(): void {
 $('pause-resume').addEventListener('click', closePause)
 $('pause-settings').addEventListener('click', openSettings)
 $('pause-restart').addEventListener('click', () => { closePause(); void beginRace() })
-$('pause-exit').addEventListener('click', () => { closePause(); backToLobby() })
+$('pause-exit').addEventListener('click', askQuit)
 pauseEl.addEventListener('keydown', (e) => {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
   e.preventDefault()

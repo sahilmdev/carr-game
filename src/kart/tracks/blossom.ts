@@ -95,7 +95,6 @@ export const blossom: TrackDef = {
   driftChain: 0.4,
   name: 'Blossom Pass',
   news: ['THE WIND PICKS UP', 'DUSK - MIST IN THE VALLEY'],
-  weather: ['rain'],
   ambience: 'snow',
   width: 17,
   bank: 2.2,
@@ -173,8 +172,9 @@ export const blossom: TrackDef = {
 
     const pinks = [0xffffff, 0xfff0f4, 0xffe0ea, 0xffd0e0]
     const land = (_x: number, _z: number, y: number) => y > SEA + 2
-    forest(k, 'cherry', d.spots(240, 6, 26, { clear: 6, test: land }), { scale: [0.9, 1.35], tints: pinks })
-    forest(k, 'cherry', d.spots(300, 24, 240, { clear: 12, test: land }), { scale: [1, 1.6], solid: 0, tints: pinks })
+    // cherry blossom everywhere: thick along the road and all over the hills round it
+    forest(k, 'cherry', d.spots(560, 5, 28, { clear: 4.5, test: land }), { scale: [0.9, 1.4], tints: pinks })
+    forest(k, 'cherry', d.spots(900, 24, 260, { clear: 8, test: land }), { scale: [1, 1.7], solid: 0, tints: pinks })
     forest(k, 'pine', d.spots(120, 60, 340, { clear: 30, test: land }), { scale: [0.8, 1.2], solid: 0, tints: [0xc8d0c0, 0xb8c4b0] })
     grass(k, { density: 4, reach: 26, height: [0.4, 0.85], colors: [0x90b458, 0xa0bc64, 0x84a850, 0xb4c470], test: land })
     const flat = (x: number, z: number, y: number) => {

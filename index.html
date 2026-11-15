@@ -179,7 +179,7 @@
       <button id="exit-btn" class="hud-btn" aria-label="Exit race" title="Exit race"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
     <div class="hud-bottom-right">
-      <canvas id="minimap" width="220" height="170"></canvas>
+      <canvas id="minimap" width="200" height="200"></canvas>
       <div class="hud-speed nitro">
         <svg class="speed-gauge" viewBox="0 0 220 220" aria-hidden="true">
           <defs>
@@ -311,6 +311,19 @@
         <button id="pause-exit" class="menu-item"><span>Exit to menu</span></button>
       </nav>
       <p class="pause-hint"><kbd>Esc</kbd> resume</p>
+    </div>
+  </div>
+
+  <!-- ============ QUIT? ============ -->
+  <div id="quit" class="pause hidden" role="dialog" aria-modal="true" aria-labelledby="quit-title">
+    <div class="pause-col">
+      <p class="result-kicker">Leave the race</p>
+      <h2 id="quit-title">Are you sure you want to quit?</h2>
+      <nav class="pause-menu">
+        <button id="quit-no" class="menu-item" data-primary><span>Keep racing</span></button>
+        <button id="quit-yes" class="menu-item"><span>Quit to menu</span></button>
+      </nav>
+      <p class="pause-hint"><kbd>Esc</kbd> keep racing</p>
     </div>
   </div>
 

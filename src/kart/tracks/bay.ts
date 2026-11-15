@@ -4,7 +4,7 @@ import { Mesher, place, surface } from '../art/arch'
 import { forest, grass } from '../art/foliage'
 import { mountainRing } from '../art/terrain'
 import type { BuildKit, TrackDef, TrackPoint } from '../types'
-import { arrows, crates, findGap, gantry, glow, movingDeck, stands } from './parts'
+import { arrows, crates, findGap, gantry, glow, movingDeck, stands, puddleMaterial, roadWater } from './parts'
 
 /*
  * Cosmos Bay, as a journey round a bay. Start on the seafront promenade,
@@ -277,14 +277,11 @@ export const bay: TrackDef = {
       return { x: p.x, z: p.z, r: 16, surface: 'mud' as const, on: false }
     })
     w.patches.push(...wash)
-    const sheetMat = new THREE.MeshStandardMaterial({ color: 0xcfe8f0, transparent: true, opacity: 0, roughness: 0.05, depthWrite: false })
-    const sheets = wash.map((p) => {
-      const m = new THREE.Mesh(new THREE.CircleGeometry(1, 24), sheetMat)
-      m.rotation.x = -Math.PI / 2
-      m.position.set(p.x, 5.12, p.z)
-      m.scale.set(13, 9, 1)
-      root.add(m)
-      return m
+    // water washed over the road: a ragged sheet laid along the causeway, not a disc
+    const sheetMat = puddleMaterial(0xcfe8f0, 0)
+    const sheets = wash.map((_p, q) => {
+      const i = causeway[Math.floor([0.2, 0.5, 0.8][q]! * causeway.length)] ?? 0
+      return roadWater(k, c, i, 16, 0, 10, sheetMat)
     })
     void sheets
     k.onFrame((f) => {

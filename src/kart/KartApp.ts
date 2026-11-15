@@ -14,7 +14,7 @@ import { SkySystem } from '../game/Sky'
 import { setupLighting, followShadow, setShadowMapSize, DAY_RIG, type LightRig } from '../game/Lighting'
 import { setMaxAnisotropy } from '../game/Textures'
 import { AssetLoader } from '../game/AssetLoader'
-import { Minimap } from '../ui/Minimap'
+import { RadarMap } from '../ui/RadarMap'
 import { CARS, savedCar, type CarInfo } from '../game/Catalog'
 import { savedPaint } from '../game/Progress'
 import type { Settings } from '../ui/Settings'
@@ -99,7 +99,7 @@ export class KartApp {
   /** Tests skip the fly-in. */
   noIntro = false
   private introT = 0
-  private minimap: Minimap | null = null
+  private minimap: RadarMap | null = null
   private loadTicket = 0
   /** How long the last track took to load. */
   loadMs = 0
@@ -323,7 +323,7 @@ export class KartApp {
     this.items = new Items(this.root, circuit, world, this.rand)
     this.items.onEvent = this.itemEvent
     const d = new Dresser(this.root, circuit, world, this.assets, id.length * 97 + 11)
-    await def.build({ track: def, world, circuit, root: this.root, d, road: base.road, water: base.water, onFrame: (fn) => { if (ticket === this.loadTicket) this.frames.push(fn) }, flash: (r, g, b, a) => { if (this.phase === 'idle') return; this.flashColor.setRGB(r, g, b); this.flash = Math.max(this.flash, a) }, sfx: (name, vol) => { if (this.phase === 'racing' || this.phase === 'finished' || this.phase === 'replay') this.audio.sfx(name, vol) }, announce: (text) => { if (this.phase === 'racing') this.ui.toast(text, true) } })
+    await def.build({ track: def, world, circuit, root: this.root, d, road: base.road, water: base.water, onFrame: (fn) => { if (ticket === this.loadTicket) this.frames.push(fn) }, flash: (r, g, b, a) => { if (this.phase === 'idle') return; this.flashColor.setRGB(r, g, b); this.flash = Math.max(this.flash, a) }, sfx: (name, vol) => { if (this.phase === 'racing' || this.phase === 'finished' || this.phase === 'replay') this.audio.sfx(name, vol) }, loop: (name, lvl) => { this.audio.setLoop(name, this.phase === 'racing' || this.phase === 'finished' ? Math.max(0, Math.min(1, lvl)) : 0) }, announce: (text) => { if (this.phase === 'racing') this.ui.toast(text, true) } })
     this.frames.push((f) => d.tick(f.camera.position))
     const pads = this.root.getObjectByName('pads') as THREE.Mesh | undefined
     if (pads) {
@@ -334,12 +334,12 @@ export class KartApp {
     this.tidy = tidyProps(this.root, circuit, world)
     this.carved = carveRoads(this.root, circuit, world)
     // shortcuts: quicker, but guarded by swinging booms
-    shortcutRisk(this.root, circuit, world, (fn) => { if (ticket === this.loadTicket) this.frames.push(fn) })
+    if (def.booms !== false) shortcutRisk(this.root, circuit, world, (fn) => { if (ticket === this.loadTicket) this.frames.push(fn) })
     await this.loadSky(def)
     if (ticket !== this.loadTicket) return
     this.applyLook(def)
     this.rollWeather(def, base.road)
-    this.minimap = new Minimap(this.mapCanvas, { samples: circuit.samples, tangents: circuit.tangents, spawnPosition: circuit.samples[0]!, branches: circuit.branches.map((b) => b.samples) } as never)
+    this.minimap = new RadarMap(this.mapCanvas, circuit.samples, circuit.branches.map((b) => b.samples), '#' + new THREE.Color(def.accent).getHexString())
     this.minimap.drawStatic()
     this.toGrid()
     await this.warm()
@@ -765,6 +765,12 @@ export class KartApp {
     this.ui.setPlace(this.place, this.racers.length)
     this.ui.setLap(1, laps)
     this.ui.setNitro(this.car.nitro, false)
+    // a fresh race shows a fresh HUD straight away: nothing carried over from the last one
+    this.ui.setTime('00:00:000')
+    this.ui.setMph(0)
+    this.rushFx = 0
+    this.post.setSpeed(0)
+    if (this.minimap && this.player) this.minimap.update(this.car.position, this.car.heading, 0, [], this.rivalCars.map((c) => c.position))
     this.phase = this.noIntro ? 'countdown' : 'intro'
     this.introT = 0
     if (!this.noIntro) this.ui.toast(this.def!.name.toUpperCase() + (this.weatherNow ? `  ·  ${({ rain: 'RAIN', fog: 'FOG', snow: 'SNOWFALL' })[this.weatherNow]}` : ''))
@@ -781,6 +787,8 @@ export class KartApp {
     this.startWall = new THREE.Mesh(new THREE.BoxGeometry(c.widths[i]! + 2, 1.2, 0.6), stripes)
     this.startWall.position.set(p.x, p.y + 0.6, p.z)
     this.startWall.rotation.y = Math.atan2(t.x, t.z) + Math.PI / 2 - Math.PI / 2
+    // the wall itself is invisible: it stops you by how far back you've gone, not by being seen
+    this.startWall.visible = false
     this.root.add(this.startWall)
   }
 
@@ -835,7 +843,8 @@ export class KartApp {
     const inRace = this.phase === 'racing' || this.phase === 'countdown' || this.phase === 'finished'
     if (this.phase !== 'racing' && this.phase !== 'finished') this.items?.idle(time)
     this.spinRivals(dt)
-    this.fx.update(dt, time, this.car.mesh, this.car.heading, this.car.getNormalizedSpeed(), this.accent, inRace && !this.player?.air, this.gfx.camera, this.sky.sunDir, 0)
+    // the wind streaks round the car come with nitro, not with plain speed
+    this.fx.update(dt, time, this.car.mesh, this.car.heading, inRace ? Math.min(1.1, this.rushFx * 0.8) : 0, this.accent, inRace && !this.player?.air, this.gfx.camera, this.sky.sunDir, 0)
     if (this.def) this.audio.setWorld(this.def.ambience, 0, 0, false, dt)
     this.updateShadows()
     this.flash = Math.max(0, this.flash - dt * 2.4)
@@ -1020,10 +1029,27 @@ export class KartApp {
     this.drifted(dt)
     this.chase.update(this.gfx.camera, car, dt)
     this.music.setIntensity(Math.min(1, car.getNormalizedSpeed() + (this.laps > 1 && pl.lap + 1 >= this.laps ? 0.3 : 0)))
-    this.post.setSpeed(Math.min(1, car.getNormalizedSpeed()) + (boost ? 0.45 : car.surge > 0 ? 0.3 : 0))
-    this.minimap?.update(car.position, this.rivalCars.map((c) => c.position))
+    // speed lines and the rush blur only while using nitro, fading in and out
+    // nitro only: not boost strips, drift boosts or turbo items
+    const rush = boost ? Math.min(1, car.getNormalizedSpeed()) + 0.45 : 0
+    this.rushFx += (rush - this.rushFx) * Math.min(1, dt * (rush > this.rushFx ? 6 : 2.5))
+    this.post.setSpeed(this.rushFx)
+    if (this.minimap && this.player) {
+      // the next ~350 m of your own road, lit on the map
+      const p = this.player.path, n = p.count, ahead: THREE.Vector3[] = []
+      const main = this.circuit!
+      for (let j = 0; j < 180; j++) {
+        const i = this.player.pi + j
+        if (p.closed || i < n) { ahead.push(p.samples[i % n]!); continue }
+        // off the end of a fork: on along the main road from where it rejoins
+        const m = ((p.join?.to ?? 0) + i - n) % main.count
+        ahead.push(main.samples[m]!)
+      }
+      this.minimap.update(car.position, car.heading, car.getSpeed(), ahead, this.rivalCars.map((c) => c.position))
+    }
   }
   private wasBoost = false
+  private rushFx = 0
 
   private stepItems(dt: number, use: boolean, back: boolean): void {
     const it = this.items

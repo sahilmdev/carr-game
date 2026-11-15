@@ -1,11 +1,11 @@
 import * as THREE from 'three'
-import { lumpy, softDot, trs } from '../../game/biomes/kit'
+import { canvasTexture, lumpy, softDot, trs } from '../../game/biomes/kit'
 import { GLSL_NOISE, windClock } from '../art/atmos'
 import { Mesher, place, surface } from '../art/arch'
 import type { Solid } from '../World'
 import type { Circuit } from '../Circuit'
 import type { BuildKit, PointOpts, TrackDef } from '../types'
-import { arrows, gantry, glow, loopTracks, twistDress } from './parts'
+import { arrows, edgeLights, gantry, glow, loopTracks, twistDress } from './parts'
 
 const R: PointOpts = { raised: true, deck: 'steel', rail: 'LR' }
 /** Where the sun hangs in the sky, as a direction from the station. */
@@ -93,10 +93,10 @@ export const solar: TrackDef = {
   piers: 'none',
   rails: 'steel',
   deck: 'steel',
-  road: { lines: 'circuit', kerbColors: [0xe8f0f8, 0x2a6aa8], grime: 0x3a4250, tone: 1.05, edgeLine: 0x9adfff, sheen: 0.5 },
+  road: { lines: 'circuit', kerbColors: [0xe8f0f8, 0x2a6aa8], grime: 0x1a2230, tone: 0.6, edgeLine: 0x9adfff, sheen: 0.7, steel: 0x3a4658, steelMetal: 0.5 },
   look: {
     tod: 'midday', noSky: true, generatedSky: true, fog: [0.02, 0.03, 0.06], fogDensity: 0.00012, fogBase: -600, fogFall: 0.001, sunGlow: 0,
-    exposure: 1.05, sun: 0.55, hemi: 0.7, bloom: 0.32, env: 0.7, stars: 1,
+    exposure: 0.98, sun: 0.55, hemi: 0.62, bloom: 0.42, env: 0.42, stars: 1,
     grade: [1.08, 1.1, 0.004, 0.006, 0.014, 1.02, 1.0, 1.02, 0.36],
   },
   points: [
@@ -167,6 +167,8 @@ export const solar: TrackDef = {
   async build(k) {
     const { circuit: c, world: w, d, root } = k
     gantry(k, 'Solar Crown', '#6ad8ff')
+    // neon edges down both sides of every road: you can see the line through the dark
+    edgeLights(k, new THREE.Color(0.35, 0.85, 1.4), { spacing: 8, strip: 0.2, pool: 0.2 })
     arrows(k, 0x6ad8ff)
     // a bright alloy road
     k.road.mat.color.set(0x9aa4b0)
@@ -196,6 +198,24 @@ export const solar: TrackDef = {
     corona.position.copy(sunPos)
     corona.scale.setScalar(1150)
     root.add(corona)
+    // a wide soft halo, and long rays crossing the sun like a camera sees it
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: new THREE.Color(0.5, 0.42, 0.3), transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }))
+    halo.scale.setScalar(3400)
+    root.add(halo)
+    const rayTex = canvasTexture(256, 256, (g, W, H) => {
+      g.translate(W / 2, H / 2)
+      for (let q = 0; q < 12; q++) {
+        g.rotate(Math.PI / 6 + (q % 2) * 0.07)
+        const L = q % 3 === 0 ? W * 0.5 : W * 0.32
+        const gr = g.createLinearGradient(0, 0, L, 0)
+        gr.addColorStop(0, 'rgba(255,240,210,0.9)'); gr.addColorStop(1, 'rgba(255,220,170,0)')
+        g.fillStyle = gr
+        g.beginPath(); g.moveTo(0, -2.5); g.lineTo(L, 0); g.lineTo(0, 2.5); g.fill()
+      }
+    })
+    const rays = new THREE.Sprite(new THREE.SpriteMaterial({ map: rayTex, color: new THREE.Color(1.4, 1.2, 0.9), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }))
+    rays.scale.setScalar(2200)
+    root.add(rays)
     const sunLight = new THREE.DirectionalLight(0xfff0dc, 2.4)
     sunLight.position.copy(SUN).multiplyScalar(800)
     root.add(sunLight, sunLight.target)
@@ -225,14 +245,14 @@ export const solar: TrackDef = {
       if (p0.gap[i]) continue
       const p = p0.samples[i]!, r = p0.rights[i]!, t = p0.tangents[i]!, half = p0.widths[i]! / 2
       const yaw = Math.atan2(-t.x, -t.z), pitch = Math.asin(THREE.MathUtils.clamp(t.y, -1, 1))
-      deck.box(p0.widths[i]! + 1.4, 0.6, 6.6, p.x, p.y - 0.7, p.z, 0xdfe4ea, yaw, 0, pitch)
+      deck.box(p0.widths[i]! + 1.4, 0.6, 6.6, p.x, p.y - 0.7, p.z, 0x7a8492, yaw, 0, pitch)
       ribs.box(4, 2.6, 6.6, p.x, p.y - 2.2, p.z, 0x5a6270, yaw, 0, pitch)
       if (i % 12 === 0) {
         ribs.box(p0.widths[i]! + 5, 0.8, 1, p.x, p.y - 1.6, p.z, 0x8a94a2, yaw)
         for (const s of [-1, 1]) strip.push(trs(p.x + r.x * s * (half + 2.2), p.y - 1.5, p.z + r.z * s * (half + 2.2), yaw, new THREE.Vector3(0.4, 0.4, 2.6)))
       }
     }
-    place(k, deck, surface('paint', { rough: 0.35, metal: 0.4 }))
+    place(k, deck, surface('metal', { rough: 0.32, metal: 0.75 }))
     place(k, ribs, surface('metal', { metal: 0.85, rough: 0.3 }))
     const stripMat = glow(0.6, 2.4, 4.2)
     d.instanced(new THREE.BoxGeometry(1, 1, 1), stripMat, strip, false)
@@ -277,8 +297,10 @@ export const solar: TrackDef = {
     for (const [x, y, z, yaw] of spots) {
       if (d.roadGap(x, z) < 50) continue
       const L = 90 + d.rand() * 60
-      mods.add(new THREE.CylinderGeometry(16, 16, L, 24), trs(x, y, z, yaw, 1, Math.PI / 2), 0xe4e8ec)
-      for (const e of [-1, 1]) mods.add(new THREE.SphereGeometry(16, 20, 10), trs(x + Math.cos(yaw) * e * L / 2, y, z - Math.sin(yaw) * e * L / 2), 0xd0d6dc)
+      mods.add(new THREE.CylinderGeometry(16, 16, L, 24), trs(x, y, z, yaw, 1, Math.PI / 2), 0xb8c0ca)
+      // darker hull bands between the panels
+      for (let q = -3; q <= 3; q++) mods.add(new THREE.CylinderGeometry(16.3, 16.3, 2.2, 24), trs(x + Math.cos(yaw) * q * L / 7.5, y, z - Math.sin(yaw) * q * L / 7.5, yaw, 1, Math.PI / 2), 0x4a525e)
+      for (const e of [-1, 1]) mods.add(new THREE.SphereGeometry(16, 20, 10), trs(x + Math.cos(yaw) * e * L / 2, y, z - Math.sin(yaw) * e * L / 2), 0x9aa2ae)
       for (let q = -3; q <= 3; q++) lit.push(trs(x + Math.cos(yaw) * q * L / 8, y + 6, z - Math.sin(yaw) * q * L / 8, yaw, new THREE.Vector3(5, 1.2, 16.4)))
       // a pair of solar wings off each module
       for (const e of [-1, 1]) {
@@ -315,7 +337,7 @@ export const solar: TrackDef = {
     const roids = new Mesher()
     for (let q = 0; q < 70; q++) {
       const a = d.rand() * 6.28, rr = 700 + d.rand() * 1600, s = 4 + d.rand() * d.rand() * 40
-      roids.add(rock, trs(Math.cos(a) * rr, -120 + d.rand() * 400, -100 + Math.sin(a) * rr, d.rand() * 6, new THREE.Vector3(s, s * (0.6 + d.rand() * 0.4), s * (0.7 + d.rand() * 0.5))), [0x5a5550, 0x4a4642, 0x6a625a][q % 3]!)
+      roids.add(rock, trs(Math.cos(a) * rr, -120 + d.rand() * 400, -100 + Math.sin(a) * rr, d.rand() * 6, new THREE.Vector3(s, s * (0.6 + d.rand() * 0.4), s * (0.7 + d.rand() * 0.5))), [0x6a5a4c, 0x4a4240, 0x7a6450, 0x3a3634][q % 4]!)
     }
     const roidMesh = place(k, roids, surface('rock'))
 
@@ -341,6 +363,10 @@ export const solar: TrackDef = {
       stars.position.copy(eye)
       sun.position.copy(eye).add(sunPos)
       corona.position.copy(sun.position)
+      halo.position.copy(sun.position)
+      rays.position.copy(sun.position)
+      rays.material.rotation = f.time * 0.01
+      rays.scale.setScalar(2200 * pulse)
       sunLight.intensity = 2.4 + flare * 0.8
       stripMat.color.setRGB(0.6 + flare * 1.4, 2.4, 4.2 - flare * 1.2)
       // the solar wind on the open spans, gusting away from the sun

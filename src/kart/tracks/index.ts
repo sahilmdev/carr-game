@@ -9,6 +9,9 @@ import { storm } from './storm'
 import { bobsleigh } from './bobsleigh'
 import { sky } from './sky'
 import { carnival } from './carnival'
+import { desert } from './desert'
+import { splash } from './splash'
+import { tornado } from './tornado'
 import { dam } from './dam'
 import { cranes } from './cranes'
 import { mars } from './mars'
@@ -17,4 +20,4 @@ import { galleon } from './galleon'
 import { solar } from './solar'
 
 /** Every race that can be driven, by id. */
-export const RACES: Record<string, TrackDef> = { bay, jungle, blossom, neon, deep, volcano, bobsleigh, sky, carnival, dam, cranes, mars, manor, galleon, solar, storm }
+export const RACES: Record<string, TrackDef> = { bay, jungle, blossom, neon, deep, volcano, bobsleigh, sky, carnival, dam, cranes, mars, manor, galleon, solar, storm, desert, splash, tornado }

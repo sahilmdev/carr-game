@@ -35,6 +35,8 @@ export interface PointOpts {
   lock?: boolean
   /** A half-pipe: both edges curve up into walls of this radius (m). */
   pipe?: number
+  /** Inside a big round tube of this radius (m): drive anywhere round its inside, walls and ceiling too. */
+  tube?: number
   /** The road twists about its own length to this angle (radians, building up across points: a corkscrew runs 0, π, 2π). */
   roll?: number
 }
@@ -107,6 +109,9 @@ export interface RoadStyle {
   sheen?: number
   /** Adds to the road's brightness (a low sun leaves it near black). */
   lift?: number
+  /** Colour of a steel-plate deck (sRGB hex), and how metallic it is (0–1). */
+  steel?: number
+  steelMetal?: number
 }
 
 export interface TrackDef {
@@ -148,6 +153,8 @@ export interface TrackDef {
   airCeiling?: number
   /** Full vertical loops on the main road: entered at the sample nearest (x, z), radius r, drifting `side` metres sideways by the exit. */
   loops?: { x: number; z: number; r: number; side?: number }[]
+  /** Swinging barrier booms on the shortcuts (default on). */
+  booms?: boolean
   /** How much a chain of drifts pays: each drift released soon after the last adds this much boost. */
   driftChain?: number
   /** Natural ground height before the road is carved in. */
@@ -178,6 +185,8 @@ export interface BuildKit {
   flash(r: number, g: number, b: number, strength: number): void
   /** A one-off sound (thunder, a boom), 0–1 loud. */
   sfx(name: 'thunder' | 'boom' | 'eruption' | 'rockImpact' | 'rockfall' | 'whumpf' | 'gust', volume: number): void
+  /** A looping sound held at a level 0–1 (0 = off), e.g. by how close something is. Silent outside a race. */
+  loop(name: 'tornado' | 'train' | 'water' | 'rumble', level: number): void
   /** A banner across the screen: what changes on the track this lap. */
   announce(text: string): void
 }
