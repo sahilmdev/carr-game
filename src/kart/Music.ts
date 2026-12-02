@@ -21,6 +21,9 @@ const THEMES: Record<string, Theme> = {
   bobsleigh: { bpm: 150, root: 42, scale: MINOR, chords: [0, 6, 5, 4], wave: 'sawtooth', leadWave: 'triangle' },
   volcano: { bpm: 136, root: 38, scale: MINOR, chords: [0, 5, 6, 4], wave: 'sawtooth', leadWave: 'square' },
   storm: { bpm: 146, root: 40, scale: DORIAN, chords: [0, 6, 3, 4], wave: 'sawtooth', leadWave: 'triangle' },
+  saltmirror: { bpm: 122, root: 45, scale: MAJOR, chords: [0, 2, 5, 3], wave: 'triangle', leadWave: 'sine', sparse: true },
+  canopy: { bpm: 126, root: 40, scale: DORIAN, chords: [0, 3, 6, 4], wave: 'square', leadWave: 'triangle', swing: 0.1 },
+  crystal: { bpm: 112, root: 40, scale: DORIAN, chords: [0, 5, 3, 6], wave: 'sine', leadWave: 'sine', sparse: true },
   sky: { bpm: 124, root: 47, scale: MAJOR, chords: [0, 4, 5, 3], wave: 'triangle', leadWave: 'sine' },
 }
 
@@ -45,6 +48,17 @@ export class Music {
 
   setIntensity(v: number): void { this.intensity = v }
 
+  /** Extra layers playing over the theme (crystal chains), 0-5. */
+  layers = 0
+  /** One ringing bell note, now. */
+  bell(midi: number, vol: number): void {
+    if (!this.ctx || !this.out) return
+    const at = this.ctx.currentTime + 0.01
+    this.tone(midi, at, 1.6, 'sine', 0.3 * vol, 6000)
+    this.tone(midi + 12, at, 1.1, 'sine', 0.14 * vol, 8000)
+    this.tone(midi + 19, at, 0.5, 'triangle', 0.05 * vol, 9000)
+  }
+
   setPaused(on: boolean): void {
     if (!this.ctx) return
     void (on ? this.ctx.suspend() : this.ctx.resume())
@@ -67,6 +81,7 @@ export class Music {
       const d = this.noise.getChannelData(0)
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
     }
+    this.layers = 0
     this.seed = id.length * 977 + 13
     this.step = 0
     this.next = c.currentTime + 0.1
@@ -156,6 +171,13 @@ export class Music {
     if (b === 0 || b === 8) for (const d of [0, 2, 4]) this.tone(this.note(chord + d, 1), at, s * 7, 'triangle', 0.055, 1500)
     // arpeggio comes in at speed
     if (full > 0.42 && b % 2 === 0) this.tone(this.note(chord + [0, 2, 4, 7, 4, 2, 0, 4][(b / 2) % 8]!, 2), at, s * 1.6, t.wave, 0.05 + full * 0.03, 1400 + full * 2200)
+    // crystal layers: bells, then a counter line, a pad, shimmer, and the full choir
+    const L = this.layers
+    if (L >= 1 && b % 4 === 0) this.tone(this.note(chord + [0, 4, 2, 6][(b / 4) % 4]!, 3), at, s * 5, 'sine', 0.07, 7000)
+    if (L >= 2 && [2, 6, 10, 14].includes(b)) this.tone(this.note(chord + [7, 4, 2, 4][(b - 2) / 4]!, 2), at, s * 3, 'triangle', 0.07, 4500)
+    if (L >= 3 && b === 0) for (const d of [0, 2, 4, 6]) this.tone(this.note(chord + d, 1), at, s * 15, 'sawtooth', 0.035, 1600)
+    if (L >= 4 && b % 2 === 1) this.tone(this.note(chord + [0, 2, 4, 7, 9, 7, 4, 2][((b - 1) / 2) % 8]!, 3), at, s * 1.4, 'triangle', 0.045, 8000)
+    if (L >= 5 && b === 0) for (const d of [0, 4, 7, 9]) this.tone(this.note(chord + d, 2), at, s * 14, 'sine', 0.06, 5000)
     // a lead that wanders over the chords on the second half of each phrase
     if (full > 0.6 && bar % 4 >= 2 && [0, 3, 6, 10, 12].includes(b) && this.rand() < 0.8) {
       this.tone(this.note(chord + Math.floor(this.rand() * 7), 2), at, s * 3.4, t.leadWave, 0.075, 3000)

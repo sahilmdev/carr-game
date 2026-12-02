@@ -19,6 +19,7 @@ import { CARS, savedCar, type CarInfo } from '../game/Catalog'
 import { savedPaint } from '../game/Progress'
 import type { Settings } from '../ui/Settings'
 import { carveRoads, tidyProps } from './tidy'
+import { roadside } from './art/roadside'
 import { LapGhost } from './LapGhost'
 import { drift } from './tracks/parts'
 import { Circuit } from './Circuit'
@@ -26,7 +27,7 @@ import { World } from './World'
 import { Dresser } from './dress'
 import { buildBase } from './Build'
 import { Racer, RESCUE_TIME, type RacerEvents } from './Racer'
-import { DRIVERS, Rival, type Difficulty } from './Rival'
+import { Rival, lineupDrivers, type Difficulty } from './Rival'
 import { RACES } from './tracks'
 import { canvasTexture, softDot } from '../game/biomes/kit'
 import { atmos, installAtmosphere, windClock } from './art/atmos'
@@ -137,6 +138,8 @@ export class KartApp {
   ghostOn = false
   /** Time trial: you alone against the clock and your ghost, no rivals, no items. */
   solo = false
+  /** The rivals for the next race, by name (null: a fresh pick). A cup keeps the same five. */
+  lineup: string[] | null = null
   private ghost: LapGhost | null = null
   /** The lap whose news has been shown, and a banner waiting its turn. */
   private newsLap = 1
@@ -290,6 +293,7 @@ export class KartApp {
   /** Build one track and put the player's car on the grid. */
   /** @param quiet behind the menu: no full-screen loading card */
   loadTrack(id: string, quiet = false): Promise<void> {
+    this.endShowcase()
     this.pending = this.load(id, quiet)
     return this.pending
   }
@@ -301,8 +305,11 @@ export class KartApp {
   }
   private pending: Promise<void> = Promise.resolve()
 
+  /** The last track asked for (it may still be loading: `def` is the one before until then). */
+  wantId = ''
   private async load(id: string, quiet: boolean): Promise<void> {
     const ticket = ++this.loadTicket
+    this.wantId = id
     const t0 = performance.now()
     if (!quiet) this.ui.loading(true, RACES[id]!.name)
     this.phase = 'idle'
@@ -323,7 +330,12 @@ export class KartApp {
     this.items = new Items(this.root, circuit, world, this.rand)
     this.items.onEvent = this.itemEvent
     const d = new Dresser(this.root, circuit, world, this.assets, id.length * 97 + 11)
-    await def.build({ track: def, world, circuit, root: this.root, d, road: base.road, water: base.water, onFrame: (fn) => { if (ticket === this.loadTicket) this.frames.push(fn) }, flash: (r, g, b, a) => { if (this.phase === 'idle') return; this.flashColor.setRGB(r, g, b); this.flash = Math.max(this.flash, a) }, sfx: (name, vol) => { if (this.phase === 'racing' || this.phase === 'finished' || this.phase === 'replay') this.audio.sfx(name, vol) }, loop: (name, lvl) => { this.audio.setLoop(name, this.phase === 'racing' || this.phase === 'finished' ? Math.max(0, Math.min(1, lvl)) : 0) }, announce: (text) => { if (this.phase === 'racing') this.ui.toast(text, true) } })
+    d.biome = def.biome
+    d.trackId = def.id
+    const kit: BuildKit = { track: def, world, circuit, root: this.root, d, road: base.road, water: base.water, onFrame: (fn) => { if (ticket === this.loadTicket) this.frames.push(fn) }, flash: (r, g, b, a) => { if (this.phase === 'idle') return; this.flashColor.setRGB(r, g, b); this.flash = Math.max(this.flash, a) }, sfx: (name, vol) => { if (this.phase === 'racing' || this.phase === 'finished' || this.phase === 'replay') this.audio.sfx(name, vol) }, loop: (name, lvl) => { this.audio.setLoop(name, this.phase === 'racing' || this.phase === 'finished' ? Math.max(0, Math.min(1, lvl)) : 0) }, note: (midi, vol) => { if (this.phase === 'racing') this.music.bell(midi, vol) }, layers: (n) => { this.music.layers = n }, light: (sun, hemi, env) => { this.lights.sun.intensity = this.baseLight[0] * sun; this.lights.hemi.intensity = this.baseLight[1] * hemi; this.gfx.scene.environmentIntensity = this.baseLight[2] * env }, announce: (text) => { if (this.phase === 'racing') this.ui.toast(text, true) } }
+    await def.build(kit)
+    // the shared roadside layer, from the track's biome, round its own landmarks
+    roadside(kit)
     this.frames.push((f) => d.tick(f.camera.position))
     const pads = this.root.getObjectByName('pads') as THREE.Mesh | undefined
     if (pads) {
@@ -334,7 +346,8 @@ export class KartApp {
     this.tidy = tidyProps(this.root, circuit, world)
     this.carved = carveRoads(this.root, circuit, world)
     // shortcuts: quicker, but guarded by swinging booms
-    if (def.booms !== false) shortcutRisk(this.root, circuit, world, (fn) => { if (ticket === this.loadTicket) this.frames.push(fn) })
+    // (only where a track asks for them: the barrier arms read as junk on the road)
+    if (def.booms === true) shortcutRisk(this.root, circuit, world, (fn) => { if (ticket === this.loadTicket) this.frames.push(fn) })
     await this.loadSky(def)
     if (ticket !== this.loadTicket) return
     this.applyLook(def)
@@ -363,7 +376,7 @@ export class KartApp {
     const fog = this.gfx.scene.fog as THREE.FogExp2
     const kit = { root: this.root, circuit: this.circuit, onFrame: (fn: (f: FrameInfo) => void) => this.frames.push(fn) } as unknown as BuildKit
     if (w === 'rain') {
-      drift(kit, 1100, 0xcdd8e2, 1.5, 44, true)
+      drift(kit, 1100, 0xaab8c6, 1.5, 44, true)
       road.wet.value = Math.max(road.wet.value, 0.85)
       this.frames.push(() => { road.wet.value = Math.max(road.wet.value, 0.85) })
       fog.density *= 1.5
@@ -418,13 +431,16 @@ export class KartApp {
     L.hemi.intensity = DAY_RIG.hemiIntensity * sky.ambientScale * (l.hemi ?? 1)
     r.toneMappingExposure = l.exposure ?? 1
     this.gfx.scene.environmentIntensity = sky.envIntensity * (l.env ?? 1)
-    this.post.setBloom(l.bloom ?? 0.3, 1)
+    this.baseLight = [L.sun.intensity, L.hemi.intensity, this.gfx.scene.environmentIntensity]
+    // (threshold above white paint in full sun: only lamps, lava, neon and the sun glow)
+    this.post.setBloom(l.bloom ?? 0.3, 1.25)
     this.post.setGrade(new Float32Array(l.grade ?? COLOR_GRADE))
     this.car.setHeadlights(l.headlights ?? 0)
     for (const c of this.rivalCars) c.setHeadlights(l.headlights ?? 0)
     this.effects.smokeColor.setRGB(l.fog[0], l.fog[1], l.fog[2]).lerp(new THREE.Color(1, 1, 1), 0.5)
   }
 
+  private baseLight: [number, number, number] = [1, 1, 1]
   private toGrid(): void {
     const c = this.circuit!, w = this.world!
     if (!this.player) this.player = new Racer(this.car, 'You', true, w, c)
@@ -441,6 +457,7 @@ export class KartApp {
 
   /** The chosen car waits on the grid, with the slow menu camera. */
   showGrid(): void {
+    this.endShowcase()
     this.phase = 'idle'
     this.toGrid()
   }
@@ -509,14 +526,104 @@ export class KartApp {
     if (cam.fov !== 45) { cam.fov = 45; cam.updateProjectionMatrix() }
   }
 
-  /** Drive a lap behind the menu. */
+  /**
+   * Behind the menu: a real race, silent and without the HUD. The player's car
+   * is driven by the same driver as the rivals, items are picked up and used,
+   * and the camera cuts between chase, trackside and flyover shots.
+   */
   startPreview(): void {
     // a preview that finishes loading after Race was pressed must not take
     // the car away from the grid
-    if (this.starting || this.phase === 'intro' || this.phase === 'countdown' || this.phase === 'racing' || this.phase === 'finished') return
-    this.phase = 'preview'
-    this.previewPos = 0
-    this.previewT = 0
+    if (this.starting || this.showcase || this.phase === 'intro' || this.phase === 'countdown' || this.phase === 'racing' || this.phase === 'finished') return
+    void this.runShowcase()
+  }
+
+  private showcase = false
+  private showcaseTicket = 0
+  private saved: { ui: KartUI; audio: GameAudio; music: Music; noIntro: boolean; solo: boolean } | null = null
+  private scT = 0
+  private scK = 0
+  private itemHeld = 0
+  private lastDt = 1 / 60
+
+  private async runShowcase(): Promise<void> {
+    const ticket = ++this.showcaseTicket
+    this.showcase = true
+    const self = this as unknown as { ui: KartUI; audio: GameAudio; music: Music }
+    // nothing on screen and nothing heard from it: every call to the HUD, the
+    // sound and the music does nothing while it runs
+    const none = new Proxy({}, { get: () => () => undefined })
+    this.saved = { ui: this.ui, audio: this.audio, music: this.music, noIntro: this.noIntro, solo: this.solo }
+    self.ui = none as KartUI
+    const audio = new Proxy(this.audio, { get: (t, k) => (k === 'unlock' ? t.unlock.bind(t) : () => undefined) })
+    self.audio = audio
+    self.music = none as Music
+    this.noIntro = true
+    this.solo = false
+    await this.startRace(99, 'medium', true)
+    if (ticket !== this.showcaseTicket || !this.showcase || !this.player || !this.rivals.length) return
+    // straight off the line, no countdown
+    this.phase = 'racing'
+    this.car.launch = 3
+    for (const r of this.rivals) r.racer.car.launch = 3
+    const RivalCls = this.rivals[0]!.constructor as new (...a: unknown[]) => Rival
+    const ap = new RivalCls(this.player, { name: 'You', pace: 1, mistakes: 0, bold: 0.5, color: 0, car: 'rotor' }, 'hard', Math.random)
+    ap.level = 1
+    this.itemHeld = 0
+    this.driver = () => {
+      ap.drive(this.lastDt, 0)
+      // use what it picks up a moment later, like a player would
+      const held = this.items?.held_(this.player!)
+      this.itemHeld = held?.kind ? this.itemHeld + this.lastDt : 0
+      const use = this.itemHeld > 1.4 && Math.floor(this.itemHeld * 4) % 2 === 0
+      return { ...ap.input, item: use }
+    }
+    this.scT = 0
+    this.scK = 0
+  }
+
+  /** Back to the menu's own state: the HUD, the sound and the music answer again. */
+  private endShowcase(): void {
+    if (!this.showcase) return
+    this.showcase = false
+    this.showcaseTicket++
+    const self = this as unknown as { ui: KartUI; audio: GameAudio; music: Music }
+    if (this.saved) {
+      self.ui = this.saved.ui
+      self.audio = this.saved.audio
+      self.music = this.saved.music
+      this.noIntro = this.saved.noIntro
+      this.solo = this.saved.solo
+      this.saved = null
+    }
+    this.driver = null
+    this.exitRace()
+  }
+
+  /** The showcase camera: a chase most of the time, cut with trackside and flyover shots. */
+  private showcaseCam(dt: number): void {
+    this.scT += dt
+    const len = this.scK % 4 === 0 ? 7 : 4.5
+    if (this.scT > len) { this.scT = 0; this.scK++ }
+    const kind = this.scK % 4
+    if (kind === 0) return // the race's own chase camera
+    const cam = this.gfx.camera, car = this.car, p = car.mesh.position
+    const fx = -Math.sin(car.heading), fz = -Math.cos(car.heading), rx = -fz, rz = fx
+    const u = this.scT / len
+    if (kind === 1) {
+      // low, just ahead and to the side, the car coming past
+      cam.position.set(p.x + fx * (14 - u * 10) + rx * 4.5, p.y + 1.1, p.z + fz * (14 - u * 10) + rz * 4.5)
+      cam.lookAt(p.x, p.y + 0.9, p.z)
+    } else if (kind === 2) {
+      // tracking alongside
+      cam.position.set(p.x - fx * 3 + rx * 9, p.y + 2.2, p.z - fz * 3 + rz * 9)
+      cam.lookAt(p.x + fx * 6, p.y + 0.8, p.z + fz * 6)
+    } else {
+      // high behind, sweeping over: the track ahead and the pack
+      cam.position.set(p.x - fx * (16 - u * 6) - rx * 5, p.y + 9 - u * 3, p.z - fz * (16 - u * 6) - rz * 5)
+      cam.lookAt(p.x + fx * 7, p.y, p.z + fz * 7)
+    }
+    if (cam.fov !== 58) { cam.fov = 58; cam.updateProjectionMatrix() }
   }
 
   // ── Race ──
@@ -688,7 +795,7 @@ export class KartApp {
     this.racers.length = 0
     this.racers.push(this.player!)
     let k = 0
-    for (const d of this.solo ? [] : DRIVERS) {
+    for (const d of this.solo ? [] : lineupDrivers(this.lineup)) {
       const info = CARS.find((x) => x.id === d.car)!
       const model = await this.model(info)
       if (ticket !== this.spawnTicket) return false
@@ -698,6 +805,7 @@ export class KartApp {
       car.setStats(info.stats)
       if (model) car.applyModel(model, 4.5, 0, !!info.hq)
       car.setPaint(d.color)
+      if (d.trim) car.setTrim(d.trim.color, d.trim.pattern, d.trim.matte)
       car.setHeadlights(this.def?.look.headlights ?? 0)
       car.bake()
       car.mesh.traverse((o) => { o.castShadow = false })
@@ -708,14 +816,18 @@ export class KartApp {
       const spot = c.gridSpot(k)
       r.place(spot.pos, spot.yaw, spot.i)
       this.racers.push(r)
-      this.rivals.push(new Rival(r, d, difficulty, this.rand))
+      const rv = new Rival(r, d, difficulty, this.rand)
+      rv.player = this.player
+      rv.onTrack(this.def?.id ?? '', this.def?.rivalPace ?? 1)
+      this.rivals.push(rv)
       k++
     }
     return true
   }
 
   /** Grid up and count down. Rivals are optional for tests. */
-  async startRace(laps: number, difficulty: Difficulty): Promise<void> {
+  async startRace(laps: number, difficulty: Difficulty, forShowcase = false): Promise<void> {
+    if (!forShowcase) this.endShowcase()
     this.tape = []
     this.taped = []
     this.tapedSet.clear()
@@ -724,6 +836,7 @@ export class KartApp {
     this.seenIM = new WeakMap()
     this.scanN = 0
     this.laps = laps
+    if (this.items) this.items.lastLap = laps
     this.dropWings()
     this.starting = true
     this.phase = 'idle'
@@ -731,6 +844,13 @@ export class KartApp {
     let mine = false
     try { mine = await this.spawnRivals(difficulty) } finally { this.starting = false }
     if (!mine) return // a newer start took over
+    // the racer list must hold the player that is actually driving
+    if (this.racers[0] !== this.player) {
+      const at = this.racers.findIndex((r) => r.isPlayer)
+      if (at >= 0) this.racers.splice(at, 1)
+      this.racers.unshift(this.player!)
+      for (const rv of this.rivals) rv.player = this.player
+    }
     // anything that moved the car while the rivals loaded: back on the grid
     const spot = this.circuit!.gridSpot(this.solo ? 0 : 5)
     this.player!.place(spot.pos, spot.yaw, spot.i)
@@ -793,6 +913,10 @@ export class KartApp {
   }
 
   exitRace(): void {
+    // a start still loading its rivals is dropped: it would race with a player that is no longer on the grid ("0th", no item shown)
+    this.spawnTicket++
+    this.starting = false
+    if (this.showcase) { this.endShowcase(); return }
     this.dropWings()
     if (this.phase === 'replay') this.ui.replay?.(false)
     if (this.ghost) { this.gfx.scene.remove(this.ghost.mesh); this.ghost = null }
@@ -815,8 +939,9 @@ export class KartApp {
 
   private update = (dt: number, time: number): void => {
     windClock.value = time
+    this.lastDt = dt || 1 / 60
     atmos.caustic.y = time
-    const f: FrameInfo = { time, dt, lap: this.leaderLap, totalLaps: this.laps, camera: this.gfx.camera, player: this.car.position, racers: this.racers.map((r) => ({ s: r.s, path: r.path, drifts: r.driftCount, isPlayer: r.isPlayer })) }
+    const f: FrameInfo = { time, dt, lap: this.leaderLap, totalLaps: this.laps, camera: this.gfx.camera, player: this.car.position, racers: this.racers.map((r) => ({ s: r.s, path: r.path, drifts: r.driftCount, isPlayer: r.isPlayer, racer: r })) }
     for (const fn of this.frames) fn(f)
     switch (this.phase) {
       case 'idle':
@@ -828,7 +953,7 @@ export class KartApp {
       case 'preview': this.updatePreview(dt); break
       case 'intro': this.updateIntro(dt); break
       case 'countdown': this.updateCountdown(dt); break
-      case 'racing': this.updateRacing(dt); break
+      case 'racing': this.updateRacing(dt); if (this.showcase) this.showcaseCam(dt); break
       case 'finished': this.updateFinished(dt); break
       case 'replay': this.updateReplay(dt); break
     }
@@ -881,16 +1006,31 @@ export class KartApp {
   private updateIntro(dt: number): void {
     const c = this.circuit!, cam = this.gfx.camera, n = c.count
     this.introT += dt
-    const T = 6.5, u = this.introT / T
+    const T = 13, u = this.introT / T
     const keys = this.keys()
     if (u >= 1 || (this.introT > 0.6 && (keys.accelerate || keys.brake))) {
       this.phase = 'countdown'
       this.chase.snap(cam, this.car)
       return
     }
-    const shot = Math.min(2, Math.floor(u * 3)), v = u * 3 - shot
+    const own = this.def?.intro
+    if (own?.length) {
+      const N = own.length + 1, q = Math.min(N - 1, Math.floor(u * N)), w = u * N - q
+      if (q < own.length) {
+        const s = own[q]!, e = w * w * (3 - 2 * w), m = (a: number[], b: number[], j: number) => a[j]! + (b[j]! - a[j]!) * e
+        cam.up.set(0, 1, 0)
+        cam.position.set(m(s.a, s.b, 0), m(s.a, s.b, 1), m(s.a, s.b, 2))
+        cam.lookAt(m(s.la, s.lb, 0), m(s.la, s.lb, 1), m(s.la, s.lb, 2))
+        if (cam.fov !== 50) { cam.fov = 50; cam.updateProjectionMatrix() }
+        this.post.setSpeed(0)
+        return
+      }
+    }
+    const shot = own?.length ? 2 : Math.min(2, Math.floor(u * 3)), v = own?.length ? u * (own.length + 1) - own.length : u * 3 - shot
     const i = Math.floor(n * (0.12 + shot * 0.27 + v * 0.05)) % n
-    const p = c.samples[i]!, r = c.rights[i]!, t = c.tangents[i]!
+    const p = c.samples[i]!.clone(), r = c.rights[i]!, t = c.tangents[i]!
+    // (the camera glides between road points: stepping from one to the next jerks at this slow pace)
+    { const fi = n * (0.12 + shot * 0.27 + v * 0.05); p.lerp(c.samples[(i + 1) % n]!, fi - Math.floor(fi)) }
     if (shot === 0) {
       cam.position.set(p.x + r.x * (30 - v * 12), p.y + 34 - v * 16, p.z + r.z * (30 - v * 12))
       cam.lookAt(p.x + t.x * 90, p.y + 2, p.z + t.z * 90)
@@ -1007,17 +1147,20 @@ export class KartApp {
     this.shared(dt)
     this.ui.setTime(fmt(this.raceMs))
     this.ui.setMph(Math.round(Math.abs(car.getSpeedMph())))
-    this.ui.setNitro(car.nitro, car.boosting)
+    // (lit while a drift is filling it too, so you can see drifting pays)
+    this.ui.setNitro(car.nitro, car.boosting || car.drifting)
     const offroad = !pl.onRoad && !pl.air ? 1 : 0
     this.audio.updateDriving({ speed: car.getNormalizedSpeed(), throttle: car.throttle, slip: car.getSlip(), offroad })
     // what the wheels throw up: from the deck under them, patches of mud or water, or the sea
     {
       const deck = pl.onRoad ? pl.path.deck[pl.pi] ?? 0 : -1
       const patch = this.world?.patchAt(car.position.x, car.position.z)
-      const sea = this.def?.sea !== undefined && car.position.y < this.def.sea + 0.9
+      const shoal = !!this.def?.wade?.(car.position.x, car.position.z) && !pl.onRoad
+      const sea = !shoal && this.def?.sea !== undefined && car.position.y < this.def.sea + 0.9
       const ground = this.def?.surfaceAt?.(car.position.x, car.position.z)
-      this.effects.surface = sea || patch === 'mud' && this.def?.id !== 'jungle' ? 'water'
+      this.effects.surface = deck === 6 || shoal ? 'road' : sea || patch === 'mud' && this.def?.id !== 'jungle' ? 'water'
         : deck === 4 ? 'steel'
+        : (this.def?.biome === 'arid' && deck >= 0) ? 'road' // (pale sand thrown up on the road hid the whole car)
         : deck === 1 || patch === 'mud' || (deck < 0 && (ground === 'sand' || ground === 'mud')) ? 'dirt'
         : deck === 3 || patch === 'snow' || ground === 'snow' && deck < 0 ? 'snow' : 'road'
       this.effects.dustTint.copy(this.dust())
@@ -1028,12 +1171,24 @@ export class KartApp {
     this.wasBoost = boost
     this.drifted(dt)
     this.chase.update(this.gfx.camera, car, dt)
+    this.rampCamera(dt)
+    this.unblockCamera(car.position)
+    // a rival right up against the camera (they roll round the tube walls past
+    // it) hides until it moves off, instead of filling the screen with its body
+    const cp = this.gfx.camera.position
+    for (const r of this.racers) if (!r.isPlayer) r.car.mesh.visible = r.car.mesh.position.distanceTo(cp) > 3.6
     this.music.setIntensity(Math.min(1, car.getNormalizedSpeed() + (this.laps > 1 && pl.lap + 1 >= this.laps ? 0.3 : 0)))
     // speed lines and the rush blur only while using nitro, fading in and out
     // nitro only: not boost strips, drift boosts or turbo items
     const rush = boost ? Math.min(1, car.getNormalizedSpeed()) + 0.45 : 0
     this.rushFx += (rush - this.rushFx) * Math.min(1, dt * (rush > this.rushFx ? 6 : 2.5))
     this.post.setSpeed(this.rushFx)
+    this.updateMap()
+  }
+
+  /** The round map: kept live through the finish too, until the results come up. */
+  private updateMap(): void {
+    const car = this.car
     if (this.minimap && this.player) {
       // the next ~350 m of your own road, lit on the map
       const p = this.player.path, n = p.count, ahead: THREE.Vector3[] = []
@@ -1045,11 +1200,73 @@ export class KartApp {
         const m = ((p.join?.to ?? 0) + i - n) % main.count
         ahead.push(main.samples[m]!)
       }
+      // a shortcut that is shut isn't on the map until it opens
+      this.minimap.closed = this.circuit!.branches.map((b) => !!b.join && b.join.odds <= 0)
       this.minimap.update(car.position, car.heading, car.getSpeed(), ahead, this.rivalCars.map((c) => c.position))
     }
   }
   private wasBoost = false
   private rushFx = 0
+
+  private rampK = 0
+  /**
+   * Up a steep ramp in a tunnel the level chase camera ended up over the roof:
+   * there it lies down along the slope instead, right behind the car.
+   */
+  private rampCamera(dt: number): void {
+    const pl = this.player!, t = pl.path.tangents[pl.pi]!, cam = this.gfx.camera
+    const want = pl.path.tunnel[pl.pi] && !pl.air && !pl.tubeC ? THREE.MathUtils.smoothstep(t.y, 0.12, 0.35) : 0
+    this.rampK += (want - this.rampK) * Math.min(1, dt * 5)
+    if (this.rampK < 0.01) return
+    const h = Math.hypot(t.x, t.z) || 1, p = this.car.position
+    // the slope's own "up", leaning back from the climb
+    const ux = -t.x / h * t.y, uy = h, uz = -t.z / h * t.y
+    this._camTo.set(p.x - t.x * 8 + ux * 3, p.y - t.y * 8 + uy * 3, p.z - t.z * 8 + uz * 3)
+    cam.position.lerp(this._camTo, this.rampK)
+    const q = cam.quaternion.clone()
+    cam.up.set(0, 1, 0)
+    cam.lookAt(p.x + t.x * 8 + ux * 2, p.y + t.y * 8 + uy * 2, p.z + t.z * 8 + uz * 2)
+    cam.quaternion.slerpQuaternions(q, cam.quaternion.clone(), this.rampK)
+  }
+
+  private readonly _camTo = new THREE.Vector3()
+  private readonly _camAt = new THREE.Vector3()
+  /**
+   * Keep rock out from between the camera and the car: walking from the car
+   * back to the camera, the first point inside the ground (and not inside a
+   * tunnel's bore) is where the camera stops. Coming up out of a shaft or
+   * round a cutting the camera used to stay behind in the rock, showing the
+   * outside of the mountain and no car.
+   */
+  private unblockCamera(at: THREE.Vector3): void {
+    const w = this.world, c = this.circuit
+    if (!w || !c) return
+    const cam = this.gfx.camera.position
+    const bore = (x: number, y: number, z: number): boolean => {
+      for (const road of c.all) for (const j of road.near(x, z) ?? []) {
+        if (!road.tunnel[j]) continue
+        const s = road.samples[j]!, R = road.widths[j]! / 2 + 2
+        if (Math.hypot(s.x - x, s.z - z) < R + 1 && y > s.y - 1 && y < s.y + R * 1.6) return true
+      }
+      return false
+    }
+    this._camTo.copy(cam).sub(at)
+    const len = this._camTo.length()
+    if (len < 1) return
+    const STEPS = 14
+    let safe = 0
+    for (let q = 1; q <= STEPS; q++) {
+      const u = q / STEPS
+      this._camAt.copy(at).addScaledVector(this._camTo, u)
+      this._camAt.y += 1.2 * (1 - u)
+      if (w.terrainAt(this._camAt.x, this._camAt.z) > this._camAt.y + 0.3 && !bore(this._camAt.x, this._camAt.y, this._camAt.z)) break
+      safe = u
+    }
+    if (safe < 1) {
+      cam.copy(at).addScaledVector(this._camTo, Math.max(0.12, safe - 0.05))
+      cam.y = Math.max(cam.y, at.y + 1.6)
+    }
+  }
 
   private stepItems(dt: number, use: boolean, back: boolean): void {
     const it = this.items
@@ -1082,7 +1299,9 @@ export class KartApp {
       this.audio.playBoost()
       this.chase.kick(5 + car.driftPaid * 3)
       this.shake.addTrauma(0.08 + car.driftPaid * 0.05)
-      this.ui.toast(['', 'DRIFT BOOST', 'SUPER DRIFT', 'ULTRA DRIFT'][car.driftPaid]!)
+      // each drift pays into the tank, on top of what it filled as you slid
+      car.nitro = Math.min(1, car.nitro + car.driftPaid * 0.05)
+      this.ui.toast(['', 'DRIFT BOOST  +NITRO', 'SUPER DRIFT  +NITRO', 'ULTRA DRIFT  +NITRO'][car.driftPaid]!)
     }
   }
   private driftAcc = 0
@@ -1257,6 +1476,7 @@ export class KartApp {
     }
     this.shared(dt)
     this.audio.updateEngine(car.getNormalizedSpeed() * 0.4)
+    this.updateMap()
     this.post.setSpeed(0)
     const cam = this.gfx.camera
     if (slow) {
@@ -1516,6 +1736,7 @@ function greyMap(t: THREE.Texture): THREE.Texture {
  * keeps its livery.
  */
 function prepareCar(m: THREE.Object3D, info: CarInfo): void {
+  bakeSkin(m)
   if (info.turn) m.userData['turn'] = true
   if (info.tint) m.userData['tint'] = true
   if (info.drop) {
@@ -1553,6 +1774,45 @@ function prepareCar(m: THREE.Object3D, info: CarInfo): void {
     })
     mesh.material = Array.isArray(mesh.material) ? mats : mats[0]!
   })
+}
+
+/**
+ * A model rigged on bones (the Vortex) holds its vertices in the rig's own
+ * space: merged into a rival's few meshes without the bones it shrank to a
+ * speck, so that rival was an invisible car with a shadow. Pose it once and
+ * keep the plain mesh.
+ */
+function bakeSkin(m: THREE.Object3D): void {
+  const skinned: THREE.SkinnedMesh[] = []
+  m.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) skinned.push(o as THREE.SkinnedMesh) })
+  if (!skinned.length) return
+  m.updateMatrixWorld(true)
+  const v = new THREE.Vector3(), n = new THREE.Vector3()
+  for (const s of skinned) {
+    s.skeleton.update()
+    const g = s.geometry.clone(), pos = g.getAttribute('position'), nor = g.getAttribute('normal')
+    const P = new Float32Array(pos.count * 3), N = new Float32Array(pos.count * 3)
+    for (let q = 0; q < pos.count; q++) {
+      v.fromBufferAttribute(pos, q)
+      if (nor) n.fromBufferAttribute(nor, q).multiplyScalar(0.01).add(v)
+      s.applyBoneTransform(q, v)
+      P.set([v.x, v.y, v.z], q * 3)
+      if (nor) { s.applyBoneTransform(q, n); n.sub(v).normalize(); N.set([n.x, n.y, n.z], q * 3) }
+    }
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3))
+    if (nor) g.setAttribute('normal', new THREE.BufferAttribute(N, 3))
+    g.deleteAttribute('skinIndex')
+    g.deleteAttribute('skinWeight')
+    const mat = s.material as THREE.Material
+    const plain = new THREE.Mesh(g, s.material)
+    // its wheels are known by what they're made of
+    plain.name = !Array.isArray(s.material) && /^(TIRE|RIMS|ROTOR)$/i.test(mat.name) ? `wheels_${mat.name}` : s.name
+    plain.position.copy(s.position)
+    plain.quaternion.copy(s.quaternion)
+    plain.scale.copy(s.scale)
+    s.parent?.add(plain)
+    s.parent?.remove(s)
+  }
 }
 
 /**

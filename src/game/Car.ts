@@ -406,6 +406,8 @@ export class Car {
   drifting = false
   /** Seconds held in the current powerslide. */
   driftCharge = 0
+  /** Which way the current slide is turning (+1 left, -1 right). */
+  private driftDir = 0
   /** Seconds of short boost left (a released drift, a boost strip). */
   surge = 0
   /** Set for one update when a drift pays out: 1, 2 or 3 by how long it was held. */
@@ -432,10 +434,19 @@ export class Car {
     this.surge = Math.max(0, this.surge - dt)
     const topSpeed = cfg.maxSpeed * (this.boosting ? 1.25 : this.surge > 0 ? 1.16 : 1) * this.topBonus * this.catchUp
     this.launch = Math.max(0, this.launch - dt)
-    const steerRaw = (input.left ? 1 : 0) - (input.right ? 1 : 0)
-    // brake + steer at speed: a powerslide that scrubs little speed and earns nitro
-    this.drifting = input.brake && steerRaw !== 0 && this.speed > 26
-    if (this.drifting) this.nitro = Math.min(1, this.nitro + dt * (this.earnNitro ? 0.2 : 0.1))
+    let steerRaw = (input.left ? 1 : 0) - (input.right ? 1 : 0)
+    // Drifting. Hold the drift key (or brake) and steer at speed: the car breaks
+    // into a slide that keeps its direction until you let go. Steering into it
+    // tightens the slide, away from it widens it, so you steer the line through
+    // the bend rather than the car. A slide earns nitro; letting go of a long
+    // one kicks you out of the bend.
+    // (brake + steer is still a plain powerslide, for as long as you steer)
+    if (input.drift) {
+      if (!this.drifting && steerRaw !== 0 && this.speed > 16) { this.drifting = true; this.driftDir = steerRaw }
+      else if (this.drifting && this.speed < 11) this.drifting = false
+      if (this.drifting) steerRaw = this.driftDir * (1 + 0.55 * steerRaw * this.driftDir)
+    } else this.drifting = input.brake && steerRaw !== 0 && this.speed > 26
+    if (this.drifting) this.nitro = Math.min(1, this.nitro + dt * (this.earnNitro ? 0.3 : 0.1))
     // kart rule: hold a slide, then let go for a kick. Longer slides pay more.
     this.driftPaid = 0
     if (this.drifting) this.driftCharge += dt
@@ -453,8 +464,9 @@ export class Car {
       if (this.speed < topSpeed) {
         this.speed = Math.min(topSpeed, this.speed + (cfg.acceleration + (this.boosting ? 22 : 0) + (this.surge > 0 ? 26 : 0) + (this.launch > 0 ? 16 : 0)) * dt)
       }
-    } else if (input.brake) {
-      this.speed -= (this.drifting ? 9 : cfg.braking) * dt
+    } else if (input.brake || (this.drifting && input.drift)) {
+      // (a drift on the drift key alone only bleeds a little speed; braking still brakes)
+      this.speed -= (this.drifting ? (input.brake ? 9 : 3) : cfg.braking) * dt
       if (this.canReverse && this.speed < 0) this.speed = Math.max(-cfg.maxReverseSpeed, this.speed + (cfg.braking - 16) * dt)
     } else {
       this.speed *= Math.pow(1 - cfg.friction, dt * 60)
@@ -701,6 +713,29 @@ export class Car {
     for (const m of this.paintMats) m.color.set(hex)
   }
 
+  /**
+   * A second colour over the paint, for a baked car (its body sits in the
+   * car's own space, so the pattern is drawn by where on the car a point is):
+   * 'stripes' two racing stripes nose to tail, 'lower' the bottom half,
+   * 'trim' a thin centre line and the sills.
+   */
+  setTrim(hex: number, pattern: 'stripes' | 'lower' | 'trim', matte = false): void {
+    const at = pattern === 'stripes' ? 'smoothstep(0.1, 0.12, abs(vTrim.x)) * smoothstep(0.38, 0.36, abs(vTrim.x)) * step(0.3, vTrim.y)'
+      : pattern === 'lower' ? 'smoothstep(0.56, 0.53, vTrim.y)'
+      : 'max(smoothstep(0.36, 0.34, vTrim.y), smoothstep(0.1, 0.08, abs(vTrim.x)) * step(0.3, vTrim.y))'
+    for (const m of this.paintMats) {
+      if (matte) { m.roughness = 0.72; m.metalness = 0.1 }
+      m.onBeforeCompile = (s) => {
+        s.uniforms['uTrim'] = { value: new THREE.Color(hex) }
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTrim;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTrim = position;')
+        s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTrim;\nuniform vec3 uTrim;')
+          .replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, uTrim, ${at});`)
+      }
+      m.customProgramCacheKey = () => `trim-${pattern}`
+      m.needsUpdate = true
+    }
+  }
+
   /** Headlight strength 0–1 (time of day decides). */
   setHeadlights(level: number): void {
     this.headlightLevel = level
@@ -727,6 +762,30 @@ export class Car {
     this.heading = heading
     this.mesh.position.copy(position)
     this.mesh.rotation.y = heading
+  }
+
+  /**
+   * Speed along a path the car doesn't steer itself (round the inside of a
+   * tube): the same engine, top speed, nitro, boost pads and flames as on the
+   * road, so nothing is slower in there and the nitro never sticks.
+   * `slope` is the climb (tangent y): uphill slows you, downhill speeds you up.
+   */
+  pathSpeed(dt: number, accelerate: boolean, nitro: boolean, brake: boolean, slope: number): number {
+    const cfg = this.config
+    this.boosting = nitro && this.nitro > 0.01 && !brake
+    if (this.boosting) this.nitro = Math.max(0, this.nitro - dt / 4)
+    else if (!this.earnNitro) this.nitro = Math.min(1, this.nitro + dt / 16)
+    this.surge = Math.max(0, this.surge - dt)
+    this.launch = Math.max(0, this.launch - dt)
+    const top = cfg.maxSpeed * (this.boosting ? 1.25 : this.surge > 0 ? 1.16 : 1) * this.topBonus * this.catchUp
+    let sp = this.speed
+    if (accelerate || this.boosting) sp = sp < top ? Math.min(top, sp + (cfg.acceleration + (this.boosting ? 22 : 0) + (this.surge > 0 ? 26 : 0)) * dt) : Math.max(top, sp - 10 * dt)
+    else sp = Math.max(0, sp - 6 * dt)
+    if (brake) sp = Math.max(0, sp - 22 * dt)
+    sp = Math.min(top * 1.15, Math.max(0, sp - slope * 14 * dt))
+    this.speed = sp
+    this.flame.visible = this.boosting || this.surge > 0
+    return sp
   }
 
   /** Spin the wheels by a travelled distance (visual only, used in flight). */
@@ -972,12 +1031,68 @@ export class Car {
     // preserves each wheel's world transform. Front wheels get a steer group
     // (yaw) wrapping a spin group (roll); rear wheels just spin. ───
     // Tyres and rims never take the body paint
-    if (!keepMaterials) {
-      const rubber = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.62, metalness: 0.55 })
-      for (const w of wheelRoots) w.traverse((o) => {
+    // (on every model: tyres black, rims silver, whatever colour the car is painted)
+    {
+      const rubber = new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.85, metalness: 0 })
+      const rim = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, roughness: 0.22, metalness: 1, envMapIntensity: 1.2 })
+      const painted = (x: THREE.Material) => x === paint || this.paintMats.includes(x as THREE.MeshStandardMaterial)
+      // (some models share one texture between tyre and rim: go by the part's own name)
+      const called = (o: THREE.Object3D, re: RegExp): boolean => { for (let p: THREE.Object3D | null = o; p && p !== model; p = p.parent) if (re.test(p.name)) return true; return false }
+      const inWheels = new Set<THREE.Object3D>()
+      for (const w of wheelRoots) w.traverse((o) => { inWheels.add(o) })
+      model.traverse((o) => {
         const m = o as THREE.Mesh
-        if (m.isMesh && m.material === paint) m.material = rubber
+        if (!m.isMesh) return
+        if (called(o, /^(tyre|tire)_/i)) { m.material = rubber; return }
+        if (called(o, /^rim_/i)) { m.material = rim; return }
+        if (!inWheels.has(o)) return
+        const fix = (x: THREE.Material): THREE.Material => {
+          if (/tire|tyre|rubber|tread/i.test(x.name)) return rubber
+          if (/rim|alloy|chrome|felge|spoke|hub/i.test(x.name)) return rim
+          if (painted(x)) return keepMaterials ? rim : rubber
+          // anything else on a wheel: dark parts are tyre, the rest is rim
+          // (no coloured rims on any car, whatever the model shipped with)
+          const c = (x as THREE.MeshStandardMaterial).color
+          if (!c) return x
+          const hsl = { h: 0, s: 0, l: 0 }; c.getHSL(hsl)
+          if (hsl.l < 0.16 && !(x as THREE.MeshStandardMaterial).map) return rubber
+          if (hsl.s > 0.18 || hsl.l >= 0.16) return rim
+          return rubber
+        }
+        m.material = Array.isArray(m.material) ? m.material.map(fix) : fix(m.material)
       })
+      // a wheel modelled as one piece: cut it by distance from the hub, the
+      // outer band tyre and the rest rim
+      const quarter = new Map<string, THREE.Mesh[]>()
+      model.traverse((o) => {
+        const m = o as THREE.Mesh
+        if (!m.isMesh || (!inWheels.has(o) && !called(o, /^(wh|rim|tyre|tire)_/i))) return
+        const c = centerOf(m), key = `${Math.sign(c.x)},${Math.sign(c.z)}`
+        quarter.set(key, [...(quarter.get(key) ?? []), m])
+      })
+      const v = new THREE.Vector3()
+      for (const list of quarter.values()) {
+        if (list.some((m) => m.material === rubber || (Array.isArray(m.material) && m.material.includes(rubber)))) continue
+        const box = new THREE.Box3()
+        for (const m of list) box.union(new THREE.Box3().setFromObject(m, true))
+        const hub = this.mesh.worldToLocal(box.getCenter(new THREE.Vector3())), R = (box.max.y - box.min.y) / 2
+        for (const m of list) {
+          const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()
+          const pos = geo.getAttribute('position'), n = Math.floor(pos.count / 3)
+          const rims: number[] = [], tyres: number[] = []
+          for (let t = 0; t < n; t++) {
+            let d = 0
+            for (let q = 0; q < 3; q++) { this.mesh.worldToLocal(m.localToWorld(v.fromBufferAttribute(pos, t * 3 + q))); d += Math.hypot(v.y - hub.y, v.z - hub.z) / 3 }
+            ;(d > R * 0.72 ? tyres : rims).push(t * 3, t * 3 + 1, t * 3 + 2)
+          }
+          geo.setIndex([...rims, ...tyres])
+          geo.clearGroups()
+          geo.addGroup(0, rims.length, 0)
+          geo.addGroup(rims.length, tyres.length, 1)
+          m.geometry = geo
+          m.material = [rim, rubber]
+        }
+      }
     }
 
     // A wheel is often several parts (tyre, rim, brake disc). They must all turn

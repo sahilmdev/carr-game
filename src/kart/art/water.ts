@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { GLSL_NOISE, windClock } from './atmos'
 import type { World } from '../World'
 
-export interface WaterStyle { deep: number; shallow: number; foam?: number; waves?: number }
+/** `lava`: a molten sea instead of water: black crust broken by glowing cracks that drift and pulse. */
+export interface WaterStyle { deep: number; shallow: number; foam?: number; waves?: number; lava?: boolean }
 
 /** Live controls for a water surface. */
 export interface Water { mesh: THREE.Mesh; swell: { value: number } }
@@ -46,6 +47,7 @@ export function buildWater(w: World, root: THREE.Group, y: number, style: WaterS
         uniform float uT, uSwell;
         varying vec3 vWw;
         float gFoam;
+        vec3 gLava = vec3(0.0);
         float wave(vec2 p) {
           float t = uT;
           return aNoise(p * 0.11 + vec2(t * 0.18, t * 0.1)) + aNoise(p * 0.27 - vec2(t * 0.26, -t * 0.12)) * 0.5
@@ -63,8 +65,18 @@ export function buildWater(w: World, root: THREE.Group, y: number, style: WaterS
           float crest = smoothstep(0.62, 0.8, aFbm(vWw.xz * 0.05 + uT * 0.05)) * smoothstep(0.5, 0.74, aNoise(vWw.xz * 0.9 + uT * 0.5)) * 0.5 * uSwell;
           gFoam = clamp(gFoam + crest, 0.0, 1.0);
           diffuseColor.rgb = mix(c, uFoam, gFoam);
+          ${style.lava ? `
+          // lava: plates of dark crust drifting on a molten sea, glowing at their seams and at the shore
+          vec2 lp = vWw.xz * 0.045 + vec2(uT * 0.012, uT * 0.008);
+          float plates = aFbm(lp) + aNoise(lp * 3.1 - uT * 0.02) * 0.35;
+          float seam = 1.0 - smoothstep(0.0, 0.07, abs(fract(plates * 3.0) - 0.5));
+          float hot = clamp(seam + smoothstep(3.0, 0.0, dep) * 0.8, 0.0, 1.0) * (0.75 + 0.25 * sin(uT * 1.7 + plates * 9.0));
+          diffuseColor.rgb = mix(vec3(0.06, 0.045, 0.04), vec3(0.1, 0.06, 0.04), aNoise(vWw.xz * 0.3));
+          gLava = mix(vec3(1.0, 0.25, 0.03), vec3(1.0, 0.65, 0.15), hot) * hot * 3.2;
+          gFoam = 0.0;` : ''}
         }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.8, gFoam);')
+      .replace('#include <roughnessmap_fragment>', style.lava ? 'float roughnessFactor = 0.85;' : 'float roughnessFactor = mix(roughness, 0.8, gFoam);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += gLava;')
       .replace('#include <normal_fragment_maps>', `
         {
           float e = 0.35;
@@ -74,7 +86,7 @@ export function buildWater(w: World, root: THREE.Group, y: number, style: WaterS
           normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz);
         }`)
   }
-  mat.customProgramCacheKey = () => 'kart-water'
+  mat.customProgramCacheKey = () => (style.lava ? 'kart-lava-sea' : 'kart-water')
   const size = Math.max(nx, nz) * cell + 7000
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat)
   mesh.rotation.x = -Math.PI / 2

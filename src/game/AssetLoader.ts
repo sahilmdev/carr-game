@@ -47,6 +47,16 @@ export class AssetLoader {
       // complexity of splitting geometry groups.
       if (Array.isArray(mesh.material)) { leftovers.push(mesh); return }
       const geo = unindex && mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone()
+      // compressed models store whole numbers (quantized): turn them into real
+      // ones first, or the matrix squashes the whole body to a point (the
+      // "invisible" Vortex rival)
+      for (const name of ['position', 'normal', 'uv']) {
+        const at = geo.getAttribute(name)
+        if (!at || (at.array instanceof Float32Array && !(at as unknown as THREE.InterleavedBufferAttribute).isInterleavedBufferAttribute)) continue
+        const f = new Float32Array(at.count * at.itemSize)
+        for (let v = 0; v < at.count; v++) for (let q = 0; q < at.itemSize; q++) f[v * at.itemSize + q] = at.getComponent(v, q)
+        geo.setAttribute(name, new THREE.BufferAttribute(f, at.itemSize))
+      }
       geo.applyMatrix4(mesh.matrixWorld)
       // Normalise attributes so merges never fail on a missing uv/normal.
       if (!geo.getAttribute('normal')) geo.computeVertexNormals()

@@ -154,6 +154,7 @@ export class PostProcessing {
 
   private setFxaaResolution(w: number, h: number): void {
     const pr = this.renderer.getPixelRatio()
+    ;(this.gradePass.uniforms['uTexel']!.value as THREE.Vector2).set(1 / (w * pr), 1 / (h * pr))
     this.fxaaPass.uniforms['resolution']!.value.set(1 / (w * pr), 1 / (h * pr))
   }
 
@@ -172,6 +173,10 @@ export class PostProcessing {
         uGain: { value: new THREE.Vector3(1, 1, 1) },
         uFlash: { value: new THREE.Vector4(1, 1, 1, 0) },
         uSun: { value: new THREE.Vector3(0.5, 0.5, 0) },
+        uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
+        uSharpen: { value: 0.55 },
+        uCurve: { value: 0.32 },
+        uVibrance: { value: 0.22 },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
@@ -193,6 +198,10 @@ export class PostProcessing {
         uniform vec3 uGain;
         uniform vec4 uFlash;
         uniform vec3 uSun;
+        uniform vec2 uTexel;
+        uniform float uSharpen;
+        uniform float uCurve;
+        uniform float uVibrance;
         varying vec2 vUv;
 
         float hash(vec2 p) {
@@ -214,6 +223,21 @@ export class PostProcessing {
             color = acc / 8.0;
           }
 
+          // Sharpening: bring back the fine detail antialiasing and scaling
+          // soften (road grain, rock, leaves). Kept inside the range of the
+          // neighbours so edges get no bright or dark halo; off while the
+          // screen is streaking at speed.
+          if (uSharpen > 0.0 && blur < 0.3) {
+            vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb;
+            vec3 s2 = texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
+            vec3 e = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb;
+            vec3 w2 = texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb;
+            vec3 lo = min(color, min(min(n, s2), min(e, w2)));
+            vec3 hi = max(color, max(max(n, s2), max(e, w2)));
+            vec3 sharp = color + (color - (n + s2 + e + w2) * 0.25) * uSharpen * (1.0 - blur / 0.3);
+            color = clamp(sharp, lo, hi);
+          }
+
           // Light shafts: bright sky seen past things, smeared away from the sun
           if (uSun.z > 0.001) {
             vec2 toSun = (uSun.xy - vUv) / 14.0;
@@ -231,8 +255,14 @@ export class PostProcessing {
           // Light saturation + contrast around mid-grey
           float lum = dot(color, vec3(0.2126, 0.7152, 0.0722));
           color = mix(vec3(lum), color, uSaturation);
+          // Vibrance: lift the dull colours more than the ones already strong
+          float sat = max(color.r, max(color.g, color.b)) - min(color.r, min(color.g, color.b));
+          color = mix(vec3(lum), color, 1.0 + uVibrance * (1.0 - sat));
           color = (color - 0.5) * uContrast + 0.5;
           color = clamp(color, 0.0, 1.0);
+          // A film curve: deeper shadows and brighter highlights with the
+          // middle left alone, which is what takes the milky look off
+          color = mix(color, color * color * (3.0 - 2.0 * color), uCurve);
           // Per-area grade: tint the highlights (gain) and lift the shadows
           color = color * uGain + uLift * (1.0 - color);
           // Transition flash between areas

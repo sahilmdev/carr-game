@@ -80,6 +80,8 @@ function spaceMaterial(): THREE.ShaderMaterial {
  */
 export const solar: TrackDef = {
   id: 'solar',
+  biome: 'space',
+  roadside: { skip: true },
   name: 'Solar Crown',
   news: ['SOLAR FLARE', 'DEBRIS ON THE ROAD'],
   ambience: 'space',

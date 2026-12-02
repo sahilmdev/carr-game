@@ -27,6 +27,9 @@ const RESPAWN = 2.6
 const SPACING = 5
 const DART_SPEED = 92
 const SEEKER_SPEED = 96
+/** The bomb: seconds on the fuse, and how far its blast reaches. */
+const FUSE = 5
+const BLAST = 7.5
 
 export interface Held { kind: ItemKind | null; count: number; roll: number; hold: number; waited: number }
 
@@ -67,6 +70,10 @@ export class Items {
   private readonly bubbleMat: THREE.ShaderMaterial
   private readonly flashes: { s: THREE.Sprite; t: number }[] = []
   private readonly dot = softDot()
+  /** A "?" floating in each crystal: you don't know what you'll get. */
+  private readonly marks: THREE.Sprite[] = []
+  /** The race's last lap, for drivers who save their items for it. */
+  lastLap = 3
   onEvent: (ev: ItemEvent, r: Racer, kind: ItemKind | null, at?: THREE.Vector3) => void = () => undefined
 
   constructor(root: THREE.Group, private readonly main: Circuit, private readonly world: World, private readonly rand: () => number) {
@@ -143,26 +150,59 @@ export class Items {
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
       this.group.add(m)
     }
+    const mark = new THREE.SpriteMaterial({ map: questionMark(), transparent: true, depthWrite: false, toneMapped: false })
+    for (let k = 0; k < this.boxes.length; k++) {
+      const sp = new THREE.Sprite(mark)
+      sp.scale.setScalar(1.45)
+      sp.renderOrder = 2
+      this.group.add(sp)
+      this.marks.push(sp)
+    }
     this.spinCrystals(0, 0)
     this.bubbleMat = new THREE.ShaderMaterial({
-      uniforms: { uT: { value: 0 } },
+      uniforms: { uT: { value: 0 }, uFade: { value: 1 } },
       transparent: true,
       depthWrite: false,
+      side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
       vertexShader: /* glsl */ `
-        varying vec3 vN; varying vec3 vV; varying vec3 vP;
+        attribute vec3 aBary;
+        varying vec3 vN; varying vec3 vV; varying vec3 vP; varying vec3 vB;
         void main() {
           vec4 w = modelMatrix * vec4(position, 1.0);
-          vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); vP = position;
+          vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz);
+          vP = normalize(position); vB = aBary;
           gl_Position = projectionMatrix * viewMatrix * w;
         }`,
       fragmentShader: /* glsl */ `
-        uniform float uT;
-        varying vec3 vN; varying vec3 vV; varying vec3 vP;
+        uniform float uT, uFade;
+        varying vec3 vN; varying vec3 vV; varying vec3 vP; varying vec3 vB;
+        // a smooth energy bubble: clear in the middle so the car reads through
+        // it, a soft glowing edge, and slow bands of light flowing over it
+        float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 45.164))) * 43758.5453); }
+        float noise(vec3 p) {
+          vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mix(hash(i), hash(i + vec3(1.0, 0.0, 0.0)), f.x), mix(hash(i + vec3(0.0, 1.0, 0.0)), hash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+                     mix(mix(hash(i + vec3(0.0, 0.0, 1.0)), hash(i + vec3(1.0, 0.0, 1.0)), f.x), mix(hash(i + vec3(0.0, 1.0, 1.0)), hash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+        }
         void main() {
-          float f = pow(1.0 - abs(dot(vN, vV)), 2.5);
-          float hex = smoothstep(0.85, 1.0, abs(sin(vP.x * 3.0 + uT * 2.0) * sin(vP.y * 3.0) * sin(vP.z * 3.0 - uT)));
-          gl_FragColor = vec4(vec3(0.3, 0.75, 1.6) * (f * 1.4 + hex * 0.35), 1.0);
+          float facing = abs(dot(normalize(vN), normalize(vV)));
+          float rim = pow(1.0 - facing, 3.2);
+          float halo = pow(1.0 - facing, 1.4);
+          // flowing light, like a film of energy turning over the surface
+          vec3 q = vP * 2.2 + vec3(0.0, uT * 0.35, uT * 0.2);
+          float flow = noise(q) * 0.6 + noise(q * 2.1 + 3.0) * 0.4;
+          float bands = smoothstep(0.55, 0.75, flow) * (1.0 - smoothstep(0.75, 0.95, flow));
+          // a soft ring of light sweeping up from the ground every couple of seconds
+          float sweep = exp(-pow((vP.y - (fract(uT * 0.45) * 2.4 - 1.2)) * 9.0, 2.0));
+          vec3 cyan = vec3(0.28, 0.78, 1.0), teal = vec3(0.35, 1.0, 0.9), white = vec3(0.92, 0.98, 1.0);
+          vec3 col = mix(cyan, teal, flow) * (rim * 1.25 + halo * 0.06)
+                   + white * rim * rim * 0.6
+                   + cyan * bands * (0.05 + halo * 0.25)
+                   + white * sweep * halo * 0.35;
+          // the far side only faintly through the near
+          col *= gl_FrontFacing ? 1.0 : 0.3;
+          gl_FragColor = vec4(col * uFade, 1.0);
         }`,
     })
   }
@@ -210,6 +250,8 @@ export class Items {
         continue
       }
       if (!h.kind) continue
+      // no items while spinning out, hit or being set back on the road
+      if (r.spin > 0) continue
       if (r === player) { if (use) this.use(r, h, order, back) }
       else this.think(r, h, order, dt)
     }
@@ -230,8 +272,10 @@ export class Items {
       this.crystals.setMatrixAt(k, m4)
       e.set(-time * 2, time * 1.5, 0)
       q.setFromEuler(e)
-      m4.compose(tmp, q, one.setScalar(s))
+      m4.compose(tmp, q, one.setScalar(s * 0.55))
       this.cores.setMatrixAt(k, m4)
+      const mk = this.marks[k]
+      if (mk) { mk.position.copy(tmp); mk.visible = b.back <= 0 }
     })
     this.crystals.instanceMatrix.needsUpdate = true
     this.cores.instanceMatrix.needsUpdate = true
@@ -270,6 +314,11 @@ export class Items {
     h.hold -= dt
     h.waited += dt
     if (h.hold > 0 || r.air) return
+    // the saver keeps attacks for the final lap (a shield or a boost they still use)
+    const attack = h.kind === 'dart' || h.kind === 'seeker' || h.kind === 'mine' || h.kind === 'storm'
+    if (r.itemStyle === 'save' && attack && r.lap < this.lastLap && h.waited < 60) return
+    // the aggressive one fires the moment there is anyone to fire at
+    if (r.itemStyle === 'quick') h.waited += dt * 3
     const p = r.car.position, f = r.car.getForwardDir(fwd)
     const place = order.indexOf(r)
     const near = (dir: number, max: number, cone: number): boolean => order.some((o) => {
@@ -297,7 +346,8 @@ export class Items {
         else if (near(-1, 30, 0.96)) { go = true; back = true }
         else go = h.waited > 9
         break
-      case 'mine': go = near(-1, 45, 0.8) || h.waited > 7; break
+      // a time bomb: drop it where cars behind will be driving through in five seconds
+      case 'mine': go = near(-1, 60, 0.7) || h.waited > 7; break
     }
     if (go) this.use(r, h, order, back)
   }
@@ -353,7 +403,7 @@ export class Items {
     mesh.position.copy(at)
     this.group.add(mesh)
     this.shots.push({
-      kind, pos: mesh.position, vel, vy: 0, owner, age: 0, life: kind === 'mine' ? 50 : kind === 'seeker' ? 9 : 4.5, bounces: 0,
+      kind, pos: mesh.position, vel, vy: 0, owner, age: 0, life: kind === 'mine' ? FUSE + 1 : kind === 'seeker' ? 9 : 4.5, bounces: 0,
       target, path: owner.path, pi: owner.pi, lat: 0, mesh,
     })
     // too many mines: the oldest goes
@@ -365,12 +415,46 @@ export class Items {
     const g = new THREE.Group()
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dot, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }))
     if (kind === 'dart') {
-      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 1.6, 4, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 2.6, 3.2), toneMapped: false }))
-      body.rotation.x = Math.PI / 2
+      // a thrown blade: a faceted crystal head in a dark steel shaft, three swept
+      // fins that spin as it flies, and a tapering streak of light behind it
+      const ice = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.25, 1.7), toneMapped: false })
+      const steel = new THREE.MeshStandardMaterial({ color: 0x20303c, metalness: 0.85, roughness: 0.3, flatShading: true, side: THREE.DoubleSide })
+      const body = new THREE.Group()
       body.name = 'body'
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.34, 1.5, 4).rotateX(Math.PI / 2), ice)
+      tip.position.z = 1.5
+      const barb = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.7, 4).rotateX(-Math.PI / 2), steel)
+      barb.position.z = 0.5
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 1.9, 8).rotateX(Math.PI / 2), steel)
+      shaft.position.z = -0.3
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.06, 6, 16), ice)
+      band.position.z = -0.1
+      body.add(tip, barb, shaft, band)
+      const fin = new THREE.BufferGeometry()
+      fin.setAttribute('position', new THREE.Float32BufferAttribute([0.14, 0, -0.5, 0.14, 0, -1.2, 0.95, 0, -1.75, 0.14, 0, -0.5, 0.95, 0, -1.75, 0.8, 0, -1.2], 3))
+      fin.computeVertexNormals()
+      const edge = new THREE.BufferGeometry()
+      edge.setAttribute('position', new THREE.Float32BufferAttribute([0.14, 0, -0.42, 0.8, 0, -1.2, 0.78, 0, -1.34, 0.95, 0, -1.8, 0.78, 0, -1.2, 0.88, 0, -1.2], 3))
+      const edgeMat = ice.clone()
+      edgeMat.side = THREE.DoubleSide
+      for (let k = 0; k < 3; k++) for (const [geo, mat] of [[fin, steel], [edge, edgeMat]] as const) {
+        const f = new THREE.Mesh(geo, mat)
+        f.rotation.z = (k / 3) * Math.PI * 2 + Math.PI / 2
+        body.add(f)
+      }
       g.add(body)
-      halo.material.color.setRGB(0.3, 0.9, 1.4)
-      halo.scale.set(5, 5, 1)
+      // the streak: two crossed blades of light, bright at the dart, gone at the end
+      const tail = new THREE.BufferGeometry()
+      const tp: number[] = [], tc: number[] = []
+      for (const [ax, ay] of [[1, 0], [0, 1]] as const) {
+        tp.push(ax * 0.3, ay * 0.3, -1, -ax * 0.3, -ay * 0.3, -1, 0, 0, -8.5)
+        tc.push(0.12, 0.55, 0.75, 0.12, 0.55, 0.75, 0, 0, 0)
+      }
+      tail.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3))
+      tail.setAttribute('color', new THREE.Float32BufferAttribute(tc, 3))
+      g.add(new THREE.Mesh(tail, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, fog: false })))
+      halo.material.color.setRGB(0.08, 0.3, 0.45)
+      halo.scale.set(2.6, 2.6, 1)
     } else if (kind === 'seeker') {
       g.add(new THREE.Mesh(new THREE.SphereGeometry(0.62, 18, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 0.6, 0.4), toneMapped: false })))
       const ring = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.08, 6, 28), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.4, 0.4), toneMapped: false }))
@@ -397,6 +481,12 @@ export class Items {
       halo.scale.set(2.6, 2.6, 1)
       halo.position.y = 0.7
       halo.name = 'blink'
+      // the blast's reach, painted on the road round it
+      const zone = new THREE.Mesh(new THREE.RingGeometry(BLAST - 0.35, BLAST, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.25, 0.15), transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }))
+      zone.rotation.x = -Math.PI / 2
+      zone.position.y = -0.6
+      zone.name = 'zone'
+      g.add(zone)
     }
     g.add(halo)
     return g
@@ -417,9 +507,21 @@ export class Items {
       if (s.age > s.life) { this.kill(s, true); continue }
       if (s.kind === 'mine') {
         if (s.age < 0.05) s.pos.y = this.groundAt(s.pos.x, s.pos.z, s.pos.y + 2) + 0.75
+        // the fuse: blinks faster and faster, the danger ring on the road pulsing with it
+        const left = FUSE - s.age, rate = 6 + (1 - Math.max(0, left) / FUSE) * 30
         const lamp = s.mesh.getObjectByName('blink')
-        if (lamp) lamp.visible = Math.sin(s.age * 9) > 0
+        if (lamp) lamp.visible = Math.sin(s.age * rate) > 0
+        const ring = s.mesh.getObjectByName('zone') as THREE.Mesh | undefined
+        if (ring) (ring.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(s.age * rate))
         s.mesh.rotation.y += dt * 0.6
+        if (left <= 0) { this.blast(s, order); continue }
+        // any car that drives into it sets it off early (the dropper too, once clear of it)
+        for (const r of order) {
+          if (r.rescue > 0 || (r === s.owner && s.age < 0.9)) continue
+          const p = r.car.position
+          if ((p.x - s.pos.x) ** 2 + (p.z - s.pos.z) ** 2 < 2.6 * 2.6 && Math.abs(p.y + 0.8 - s.pos.y) < 2.6) { this.blast(s, order); break }
+        }
+        continue
       } else if (s.kind === 'dart') {
         s.pos.addScaledVector(s.vel, dt)
         const g = this.groundAt(s.pos.x, s.pos.z, s.pos.y)
@@ -435,6 +537,7 @@ export class Items {
           s.pos.z += hit.nz * hit.depth
         }
         s.mesh.lookAt(tmp.copy(s.pos).add(s.vel))
+        s.mesh.getObjectByName('body')!.rotation.z += dt * 14
       } else {
         // a seeker follows the road until it's close, then dives for its target
         const t = s.target && !s.target.finished && s.target.rescue <= 0 ? s.target : null
@@ -460,10 +563,10 @@ export class Items {
       }
       // anyone in reach?
       for (const r of order) {
-        if (r.rescue > 0 || (r === s.owner && s.age < (s.kind === 'mine' ? 0.8 : 0.5))) continue
+        if (r.rescue > 0 || (r === s.owner && s.age < 0.5)) continue
         if (s.kind === 'seeker' && s.target && r !== s.target && s.age < 0.8) continue
         const p = r.car.position
-        const reach = s.kind === 'mine' ? 2.4 : 2.5
+        const reach = 2.5
         if ((p.x - s.pos.x) ** 2 + (p.z - s.pos.z) ** 2 > reach * reach || Math.abs(p.y + 0.8 - s.pos.y) > 2.6) continue
         const struck = r.struck()
         this.onEvent(struck ? 'boom' : 'blocked', r, null, s.pos)
@@ -471,6 +574,20 @@ export class Items {
         break
       }
     }
+  }
+
+  /** The bomb goes off: every car inside the ring is hit (a shield still saves you). */
+  private blast(s: Shot, order: Racer[]): void {
+    for (const r of order) {
+      if (r.rescue > 0) continue
+      const p = r.car.position
+      if ((p.x - s.pos.x) ** 2 + (p.z - s.pos.z) ** 2 > BLAST * BLAST || Math.abs(p.y + 0.8 - s.pos.y) > 4) continue
+      const struck = r.struck()
+      this.onEvent(struck ? 'boom' : 'blocked', r, null, s.pos)
+    }
+    this.kill(s, true)
+    this.flash(s.pos, 0xff6a20, BLAST * 3, 0.6)
+    this.flash(s.pos, 0xfff0c0, BLAST * 1.4, 0.3)
   }
 
   private kill(s: Shot, boom: boolean): void {
@@ -506,23 +623,59 @@ export class Items {
     }
   }
 
+  private bubbleGeo: THREE.BufferGeometry | null = null
+  /** A geodesic sphere with each triangle's corners marked, for the lattice lines. */
+  private shellGeo(): THREE.BufferGeometry {
+    if (this.bubbleGeo) return this.bubbleGeo
+    // fine enough to read as a smooth sphere at the rim
+    const g = new THREE.IcosahedronGeometry(2.7, 5).toNonIndexed()
+    const n = g.attributes['position']!.count, bary = new Float32Array(n * 3)
+    for (let k = 0; k < n; k++) bary[k * 3 + (k % 3)] = 1
+    g.setAttribute('aBary', new THREE.BufferAttribute(bary, 3))
+    // (keeps the sphere's own smooth normals: flat ones showed every facet at the rim)
+    this.bubbleGeo = g
+    return g
+  }
+
   private updateBubbles(order: Racer[]): void {
     for (const r of order) {
       let b = this.bubbles.get(r)
       if (r.shield <= 0) { if (b) b.visible = false; continue }
       if (!b) {
-        b = new THREE.Mesh(new THREE.SphereGeometry(3.1, 28, 18), this.bubbleMat)
-        b.scale.set(1, 0.7, 1.25)
+        b = new THREE.Mesh(this.shellGeo(), this.bubbleMat)
+        b.renderOrder = 3
         this.group.add(b)
         this.bubbles.set(r, b)
       }
       // flickers in its last two seconds
       b.visible = r.shield > 2 || Math.sin(r.shield * 30) > 0
-      b.position.copy(r.car.position)
-      b.position.y += 0.9
-      b.rotation.y = r.car.heading
+      // turns with the car, all the way over: upside down, on a wall, in a loop
+      // (close round the car, not a beach ball)
+      const body = r.car.mesh
+      b.quaternion.copy(body.quaternion)
+      b.scale.set(0.95, 0.62, 1.28)
+      b.position.copy(body.position).add(tmp.set(0, 0.9, 0).applyQuaternion(body.quaternion))
     }
   }
+}
+
+/** A bold white "?" with a dark edge, for the item crystals. */
+function questionMark(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = c.height = 128
+  const g = c.getContext('2d')!
+  g.font = '900 104px system-ui, sans-serif'
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.lineJoin = 'round'
+  g.lineWidth = 14
+  g.strokeStyle = 'rgba(20, 10, 40, 0.85)'
+  g.strokeText('?', 64, 70)
+  g.fillStyle = '#ffffff'
+  g.fillText('?', 64, 70)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  return t
 }
 
 /** Move along the road network by a number of samples (fractional). */

@@ -53,7 +53,7 @@ const ROAD_GLSL = /* glsl */ `
   uniform float uDash;
   uniform vec3 uKerbA, uKerbB, uEdgeLine, uGrime, uTone, uSheen, uSteel;
   uniform float uSteelMetal;
-  uniform float uLift;
+  uniform float uLift, uWood;
   float gRough;
   float gMetal;
   float gNorm;
@@ -84,7 +84,7 @@ const ROAD_MAP = /* glsl */ `
       float grain = aNoise(vec2(lat * 0.8 + id * 9.0, along * 11.0));
       float tone = 0.62 + aHash(vec2(id, 3.0)) * 0.5;
       c = vec3(0.44, 0.3, 0.19) * tone * (0.72 + grain * 0.52);
-      c *= mix(0.22, 1.0, seam);
+      c *= mix(0.22, 1.0, seam) * uWood;
       c *= 1.0 - exp(-pow((abs(lat - vInfo.z) - 2.1) / 1.0, 2.0)) * 0.2;
       gRough = 0.8;
     } else if (deck == 3) {
@@ -115,12 +115,6 @@ const ROAD_MAP = /* glsl */ `
       vec3 t0 = diffuseColor.rgb * texture2D(map, vMapUv).rgb;
       vec3 t1 = texture2D(map, vMapUv * 0.37 + 0.13).rgb;
       c = mix(t0, t1, 0.35) * uTone;
-      // old patches of newer tarmac
-      vec2 cell = floor(vec2(lat / 5.0 + 40.0, along / 18.0));
-      float has = step(0.84, aHash(cell));
-      vec2 pf = abs(fract(vec2(lat / 5.0, along / 18.0)) - 0.5);
-      float patch_ = has * smoothstep(0.46, 0.43, max(pf.x, pf.y));
-      c = mix(c, c * 0.62, patch_);
       // rubber laid down on the racing line, and streaks along the road
       float line = exp(-pow((lat - vInfo.z) / 2.6, 2.0));
       c *= 1.0 - line * 0.3 * (0.72 + big * 0.5);
@@ -165,6 +159,15 @@ const ROAD_MAP = /* glsl */ `
 function onOther(c: Circuit, all: Circuit[] | undefined, x: number, y: number, z: number): boolean {
   return !Number.isNaN(otherY(c, all, x, y, z))
 }
+/** Over another road's surface (within a few metres up or down). */
+function overOther(c: Circuit, all: Circuit[] | undefined, x: number, y: number, z: number): boolean {
+  if (!all) return false
+  for (const o of all) {
+    if (o === c || !o.roadAt(x, z, y, _probe) || _probe.i < 0 || o.gap[_probe.i]) continue
+    if (Math.abs(_probe.lat) < o.widths[_probe.i]! / 2 + 0.6 && Math.abs(_probe.y - y) < 4) return true
+  }
+  return false
+}
 /** The other road's surface height at this point, or NaN when there's none. */
 function otherY(c: Circuit, all: Circuit[] | undefined, x: number, y: number, z: number): number {
   if (!all) return NaN
@@ -192,7 +195,14 @@ function joinLift(c: Circuit, all: Circuit[] | undefined): Float32Array {
     if (back < 0 || back >= c.count) continue
     const p = c.samples[back]!, oy = otherY(c, all, p.x, p.y, p.z)
     if (Number.isNaN(oy)) continue
-    const d = oy - p.y
+    // the highest the other road stands across this road's width: meeting it at an
+    // angle, one edge can sit lower than the centre and leave a step at the seam
+    let d = oy - p.y
+    const hw = c.widths[back]! / 2
+    for (const s of [-1, -0.5, 0.5, 1]) {
+      const e = edge(c, back, s * hw, 0), ey = otherY(c, all, e.x, e.y, e.z)
+      if (!Number.isNaN(ey)) d = Math.max(d, ey - e.y)
+    }
     for (let q = 0; q <= RUN; q++) {
       const k = back + dir * q
       if (k < 0 || k >= c.count) break
@@ -225,6 +235,13 @@ function buildRoad(def: TrackDef, c: Circuit, root: THREE.Group, shared?: RoadCo
   }
   const earth = new THREE.Color(def.road?.grime ?? 0x5a5044).multiplyScalar(0.55).getHex()
   const lift = shared ? joinLift(c, all) : null
+  // a side road's edge slab where it lies over the road it joins: left out, or its lip
+  // shows as a thin line or a step across the other road's lanes
+  const tuck = new Uint8Array(n)
+  if (shared) for (let k = 0; k < n; k++) {
+    const hw = c.widths[k]! / 2
+    for (const s of [-1, 0, 1]) { const e = edge(c, k, s * hw, 0); if (overOther(c, all, e.x, e.y, e.z)) { tuck[k] = 1; break } }
+  }
   let along = 0
   // a half-pipe or a twist needs the road curved across: more columns
   const COLS = c.pipe.some((v) => v > 0) || c.roll.some((v) => v !== 0) ? 9 : 3
@@ -247,7 +264,8 @@ function buildRoad(def: TrackDef, c: Circuit, root: THREE.Group, shared?: RoadCo
       info.push(half, kerb, line[k]!, c.deck[k]!)
     }
     along += 2
-    if (i < last && !c.gap[k]) {
+    const inTube = (!!style.hideInTube && !!c.tube[k] && !!c.tube[(k + 1) % n]) || c.deck[k] === 6
+    if (i < last && !c.gap[k] && !inTube) {
       const o = i * COLS
       for (let q = 0; q < COLS - 1; q++) idx.push(o + q, o + q + 1, o + q + COLS, o + q + 1, o + q + COLS + 1, o + q + COLS)
     }
@@ -260,7 +278,7 @@ function buildRoad(def: TrackDef, c: Circuit, root: THREE.Group, shared?: RoadCo
     const tone = c.deck[k] === 2 ? 0x4a3524 : c.deck[k] === 3 ? 0xbfd8e6 : c.raised[k] && !nearGap(c, k) ? 0x8d9096 : earth
     const cc = new THREE.Color(tone)
     for (let q = 0; q < 6; q++) col.push(cc.r, cc.g, cc.b)
-    if (i < last && !c.gap[k]) for (let q = 0; q < 5; q++) { const o = i * 6 + q; sideIdx.push(o, o + 6, o + 1, o + 1, o + 6, o + 7) }
+    if (i < last && !c.gap[k] && !inTube && !tuck[k] && !tuck[(k + 1) % n]) for (let q = 0; q < 5; q++) { const o = i * 6 + q; sideIdx.push(o, o + 6, o + 1, o + 1, o + 6, o + 7) }
   }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
@@ -296,6 +314,7 @@ function buildRoad(def: TrackDef, c: Circuit, root: THREE.Group, shared?: RoadCo
     s.uniforms['uSteel'] = { value: style.steel !== undefined ? new THREE.Color(style.steel).convertSRGBToLinear() : new THREE.Color().setRGB(0.3, 0.32, 0.35) }
     s.uniforms['uSteelMetal'] = { value: style.steelMetal ?? 0.72 }
     s.uniforms['uLift'] = { value: (style.lift ?? 0) * 4 }
+    s.uniforms['uWood'] = { value: style.wood ?? 1 }
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aRoad;\nattribute vec4 aInfo;\nvarying vec2 vRoad;\nvarying vec4 vInfo;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad;\nvInfo = aInfo;')
@@ -342,12 +361,18 @@ function buildVerge(def: TrackDef, c: Circuit, root: THREE.Group, all?: Circuit[
       uv.push(0, along, 1, along)
     }
     along += 2
-    // no gravel strip laid across another road where this one meets it
+    // no gravel strip laid over another road: where a fork leaves or a join
+    // comes in, where roads run side by side, and where one climbs away above
+    // the other (a strip a metre up reads as a mound of sand on the road)
     const k2 = (i + 1) % n
-    const crossing = c.join !== null && [k, k2].some((j) => [-1, 1].some((sd) => { const v = edge(c, j, sd * c.widths[j]! / 2, 0); return onOther(c, all, v.x, v.y, v.z) }))
-    if (i < last && !c.raised[k] && !c.gap[k] && !crossing) {
+    if (i < last && !c.raised[k] && !c.gap[k] && c.deck[k] !== 6) {
       const o = i * 4
-      idx.push(o, o + 4, o + 1, o + 1, o + 4, o + 5, o + 2, o + 3, o + 6, o + 3, o + 7, o + 6)
+      ;[-1, 1].forEach((sd, q) => {
+        const over = [k, k2].some((j) => [0.5, 1].some((f) => { const v = edge(c, j, sd * (c.widths[j]! / 2 + W * f), 0); return overOther(c, all, v.x, v.y, v.z) }))
+        if (over) return
+        const a0 = o + q * 2
+        idx.push(a0, a0 + 4, a0 + 1, a0 + 1, a0 + 4, a0 + 5)
+      })
     }
   }
   if (!idx.length) return
@@ -384,8 +409,12 @@ function buildRails(def: TrackDef, c: Circuit, root: THREE.Group, all?: Circuit[
     // never a rail standing across another road (where a fork leaves or a join comes in)
     const flag = flag0.map((on, k) => {
       if (!on || !all) return on
-      const e = edge(c, k, sign * (c.widths[k]! / 2 - 0.15), 0)
-      return Number.isNaN(otherY(c, all, e.x, e.y, e.z))
+      // here and on to the next sample, and a little outside the edge too: a
+      // join coming in at a shallow angle meets the rail between samples
+      const k2 = (k + 1) % c.count
+      const e = edge(c, k, sign * (c.widths[k]! / 2 - 0.15), 0), f = edge(c, k2, sign * (c.widths[k2]! / 2 - 0.15), 0)
+      const g = edge(c, k, sign * (c.widths[k]! / 2 + 0.6), 0)
+      return Number.isNaN(otherY(c, all, e.x, e.y, e.z)) && Number.isNaN(otherY(c, all, (e.x + f.x) / 2, (e.y + f.y) / 2, (e.z + f.z) / 2)) && Number.isNaN(otherY(c, all, g.x, g.y, g.z))
     })
     const pos: number[] = [], idx: number[] = []
     const rows = style === 'wood' ? [[0.5, 0.72], [1.02, 1.24]] : [[0.56, 0.98]]
@@ -485,43 +514,33 @@ function buildStart(c: Circuit, root: THREE.Group): void {
       g.fillRect(x * s, y * s, s, s)
     }
   })
-  // Draped over the road itself (camber, bank, crown), edge to edge: a flat
-  // plane sank under the high side and only showed across part of the road.
-  const p = c.samples[0]!, t = c.tangents[0]!, rt = c.rights[0]!
-  const roads = root.children.filter((o) => (o as THREE.Mesh).isMesh)
-  root.updateMatrixWorld(true)
-  const ray = new THREE.Raycaster(), down = new THREE.Vector3(0, -1, 0)
-  const NX = 24, half = c.widths[0]! / 2
-  const geo = new THREE.PlaneGeometry(1, 1, NX, 2)
-  const pos = geo.getAttribute('position')
-  for (let v = 0; v < pos.count; v++) {
-    const lx = pos.getX(v) * half * 2, lz = pos.getY(v) * 3
-    const x = p.x + rt.x * lx + t.x * lz, z = p.z + rt.z * lx + t.z * lz
-    ray.set(new THREE.Vector3(x, p.y + 6, z), down)
-    ray.far = 14
-    // the first hit near the road's own height: never up a wall or bank beside it
-    const hit = ray.intersectObjects(roads, false).find((h) => Math.abs(h.point.y - p.y) < 0.9)
-    pos.setXYZ(v, x, (hit ? hit.point.y : p.y) + 0.06, z)
-  }
-  geo.computeVertexNormals()
-  const line = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }))
-  root.add(line)
-  // painted grid boxes
-  const mat = new THREE.MeshBasicMaterial({ color: 0xd4d4d0, transparent: true, opacity: 0.7 })
-  for (let s = 0; s < 6; s++) {
-    const spot = c.gridSpot(s), i = spot.i, r = c.rights[i]!, tt = c.tangents[i]!
-    const yaw = Math.atan2(-tt.x, -tt.z)
-    const box = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.2), mat)
-    box.position.set(spot.pos.x + tt.x * 2.6, spot.pos.y + 0.07, spot.pos.z + tt.z * 2.6)
-    box.rotation.set(-Math.PI / 2, 0, yaw)
-    root.add(box)
-    for (const e of [-1, 1]) {
-      const side = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 1.8), mat)
-      side.position.set(spot.pos.x + tt.x * 1.8 + r.x * e * 1.6, spot.pos.y + 0.07, spot.pos.z + tt.z * 1.8 + r.z * e * 1.6)
-      side.rotation.set(-Math.PI / 2, 0, yaw)
-      root.add(side)
+  // Laid on the road's own surface (camber, bank, crown), kerb to kerb and
+  // two samples deep, so it always spans the full width of the road.
+  const n = c.count, NX = 24, rows = [n - 1, 0, 1]
+  const pos: number[] = [], uv: number[] = [], idx: number[] = []
+  rows.forEach((i, r) => {
+    const half = c.widths[i]! / 2
+    for (let q = 0; q <= NX; q++) {
+      const v = c.at(i, -half + (q / NX) * half * 2, 0.08, new THREE.Vector3())
+      pos.push(v.x, v.y, v.z)
+      uv.push(q / NX, r / (rows.length - 1))
     }
-  }
+    if (r) for (let q = 0; q < NX; q++) {
+      const a0 = (r - 1) * (NX + 1) + q, b0 = r * (NX + 1) + q
+      idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1)
+    }
+  })
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  geo.setIndex(idx)
+  geo.computeVertexNormals()
+  const line = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 }))
+  // (branch roads that fork or join right at the line are laid over the main road: sit above them)
+  line.renderOrder = 2
+  // paint on the road, not a prop on it: the clean-up that clears props off the lanes must leave it whole
+  line.userData['keep'] = true
+  root.add(line)
 }
 
 function buildGround(def: TrackDef, w: World, root: THREE.Group): void {
@@ -535,7 +554,17 @@ function buildGround(def: TrackDef, w: World, root: THREE.Group): void {
   }
   const { nx, nz, x0, z0, cell } = w.gridSize
   const CH = 64
-  const mat = terrainMaterial(def.terrain)
+  // tunnel mouths: an opening is cut in the ground over each (see terrainMaterial)
+  const portals: { at: THREE.Vector4; dir: THREE.Vector2 }[] = []
+  for (const c of w.circuit.all) for (let i = 0; i < c.count; i++) {
+    const prev = c.closed ? (i - 1 + c.count) % c.count : i - 1, next = c.closed ? (i + 1) % c.count : i + 1
+    if (!c.tunnel[i]) continue
+    const into = prev >= 0 && !c.tunnel[prev], outOf = next < c.count && !c.tunnel[next]
+    if (!into && !outOf) continue
+    const p = c.samples[i]!, t = c.tangents[i]!, l = Math.hypot(t.x, t.z) || 1, sg = into ? 1 : -1
+    portals.push({ at: new THREE.Vector4(p.x, p.y, p.z, c.widths[i]! / 2), dir: new THREE.Vector2((t.x / l) * sg, (t.z / l) * sg) })
+  }
+  const mat = terrainMaterial(def.terrain, portals)
   const col = new THREE.Color()
   const mix = [1, 0, 0, 0]
   const hidden = def.groundBelow ?? -1e9
@@ -574,6 +603,10 @@ function buildGround(def: TrackDef, w: World, root: THREE.Group): void {
     g.computeVertexNormals()
     const m = new THREE.Mesh(g, mat)
     m.receiveShadow = true
+    // the ground is never cut by the clean-up that clears props off the lanes:
+    // a tall cliff triangle over a tunnel mouth went whole, leaving a notch
+    // from the road to the top of the hill (the mouths have their own arch cut)
+    m.userData['keep'] = true
     root.add(m)
   }
 }

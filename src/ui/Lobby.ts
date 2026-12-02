@@ -1,5 +1,5 @@
 import { CARS, CUPS, GRAND_TOUR, TRACKS, cupOpen, cupTrophies, saveCar, savedCar, trackById, type CarInfo, type CupInfo, type TrackInfo } from '../game/Catalog'
-import { CHALLENGES, doneChallenges } from '../game/Progress'
+import { KART_GOALS, doneChallenges } from '../game/Progress'
 import { ASSET_CREDITS } from './credits'
 
 type ScreenName = 'title' | 'car' | 'cups' | 'tracks' | 'trophies' | 'credits'
@@ -104,10 +104,11 @@ export class Lobby {
     this.show('tracks')
   }
 
-  reset(): void {
+  reset(tracks = false): void {
     this.previewing = ''
     this.showcaseId = ''
-    this.show('title')
+    if (tracks) this.openTracks()
+    else this.show('title')
   }
 
   private back(): void {
@@ -272,7 +273,7 @@ export class Lobby {
   private startCup(): void {
     const cup = CUPS[this.cup]!
     if (cup.races.some((id) => !trackById(id).built)) {
-      this.showNotice(`${cup.name} isn't built yet`, 'Only the Comet and Nova Cups are ready so far.')
+      this.showNotice('Coming soon', `${cup.races.map((id) => trackById(id).name).join(', ')} ${cup.races.length > 1 ? 'are' : 'is'} still being built.`)
       return
     }
     window.clearInterval(this.cycle)
@@ -306,7 +307,7 @@ export class Lobby {
     ;(document.getElementById('track-start') as HTMLButtonElement).textContent = trial ? 'Start' : 'Race'
     // open on the cup that holds the chosen track
     const k = CUPS.findIndex((c) => c.races.includes(this.track.id))
-    this.tab = this.track.id === GRAND_TOUR.id ? CUPS.length : k >= 0 ? k : 0
+    this.tab = k >= 0 ? k : 0
     this.drawTabs()
     this.drawCards()
     this.pickTrack(this.track)
@@ -315,7 +316,7 @@ export class Lobby {
   private drawTabs(): void {
     const box = document.getElementById('cup-tabs')!
     box.innerHTML = ''
-    const names = [...CUPS.map((c) => c.name.replace(/ Cup$/, '')), 'Grand Tour']
+    const names = CUPS.map((c) => c.name.replace(/ Cup$/, ''))
     names.forEach((n, k) => {
       const b = document.createElement('button')
       b.className = 'cup-tab'
@@ -349,7 +350,7 @@ export class Lobby {
 
   private startTrack(): void {
     if (this.track.id === GRAND_TOUR.id) { this.host.startTour(); return }
-    if (!this.track.built) { this.showNotice(`${this.track.name} isn't built yet`, 'This one is still to come.'); return }
+    if (!this.track.built) { this.showNotice('Coming soon', `${this.track.name} is still being built.`); return }
     this.previewing = ''
     this.host.startTrack(this.track, this.laps, this.difficulty, this.mode === 'trial')
   }
@@ -382,7 +383,7 @@ export class Lobby {
   private drawTrophies(): void {
     const cups = document.getElementById('trophy-cups')!, won = cupTrophies()
     cups.innerHTML = ''
-    for (const c of CUPS) {
+    for (const c of CUPS.filter((x) => x.id !== 'soon')) {
       const trophy = won[c.id]
       const d = document.createElement('div')
       d.className = 'trophy-slot'
@@ -392,12 +393,12 @@ export class Lobby {
     }
     const done = doneChallenges(), list = document.getElementById('trophy-goals')!
     list.innerHTML = ''
-    for (const g of CHALLENGES) {
+    for (const g of KART_GOALS) {
       const li = document.createElement('li')
       li.textContent = g.label
       li.classList.toggle('done', done.has(g.id))
       list.append(li)
     }
-    document.getElementById('trophy-count')!.textContent = `${done.size} of ${CHALLENGES.length}`
+    document.getElementById('trophy-count')!.textContent = `${KART_GOALS.filter((g) => done.has(g.id)).length} of ${KART_GOALS.length}`
   }
 }

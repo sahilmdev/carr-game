@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { rng } from '../../game/biomes/kit'
 import { windClock } from './atmos'
-import type { BuildKit } from '../types'
+import type { Biome, BuildKit } from '../types'
 
 /**
  * Real trees from code: a branching wooden skeleton with hundreds of leaf
@@ -10,7 +10,7 @@ import type { BuildKit } from '../types'
  * cards are built from drawn leaves with no dark fringes. Far trees swap to a
  * sparse copy, and forests are split into cells so unseen ones cost nothing.
  */
-export type Species = 'cherry' | 'oak' | 'rainforest' | 'pine' | 'snowpine' | 'dead'
+export type Species = 'cherry' | 'oak' | 'rainforest' | 'pine' | 'snowpine' | 'dead' | 'spooky'
 
 interface Spec {
   height: number
@@ -38,6 +38,8 @@ const SPECS: Record<Species, Spec> = {
   pine: { height: 22, trunkR: 0.5, bare: 0.1, depth: 1, kids: 0, spread: 0, lift: -0.25, card: 3, cards: 3, leaf: 'needle', bark: 0x4a3a2e, conifer: true },
   snowpine: { height: 20, trunkR: 0.48, bare: 0.08, depth: 1, kids: 0, spread: 0, lift: -0.3, card: 3, cards: 3, leaf: 'snowneedle', bark: 0x45372d, conifer: true },
   dead: { height: 11, trunkR: 0.4, bare: 0.25, depth: 3, kids: 3, spread: 0.9, lift: 0.05, card: 0, cards: 0, leaf: 'broad', bark: 0x6a6058 },
+  // a haunted tree: black, gnarled and leaning, long bare arms that droop and claw
+  spooky: { height: 13, trunkR: 0.62, bare: 0.2, depth: 4, kids: 2, spread: 1.35, lift: -0.22, card: 0, cards: 0, leaf: 'broad', bark: 0x1c181a },
 }
 
 // ── Textures ──
@@ -123,10 +125,15 @@ function leafTexture(kind: LeafKind): THREE.DataTexture {
     }
   }, 11)
   else if (kind === 'broad') t = draw(512, (g, S, r) => {
-    const shades: [string, string][] = [['#6f9a3c', '#3f6a26'], ['#7fae48', '#4d7a2e'], ['#5b8a34', '#335a22'], ['#8ab552', '#557f30']]
-    for (let q = 0; q < 170; q++) {
-      const a = r() * 6.28, d = Math.sqrt(r()) * S * 0.46, [c1, c2] = shades[Math.floor(r() * 4)]!
-      leafShape(g, S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d, 30 + r() * 34, 0.3, r() * 6.28, c1, c2)
+    // a dark layer of leaves underneath, then the lit ones over them: depth inside each clump
+    for (let q = 0; q < 80; q++) {
+      const a = r() * 6.28, d = Math.sqrt(r()) * S * 0.4
+      leafShape(g, S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d, 28 + r() * 30, 0.32, r() * 6.28, '#3d5e24', '#22391a')
+    }
+    const shades: [string, string][] = [['#6f9a3c', '#3f6a26'], ['#7fae48', '#4d7a2e'], ['#5b8a34', '#335a22'], ['#8ab552', '#557f30'], ['#9cc060', '#5f8a34']]
+    for (let q = 0; q < 210; q++) {
+      const a = r() * 6.28, d = Math.sqrt(r()) * S * 0.46, [c1, c2] = shades[Math.floor(r() * shades.length)]!
+      leafShape(g, S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d, 26 + r() * 32, 0.3, r() * 6.28, c1, c2)
     }
   }, 12)
   else if (kind === 'jungle') t = draw(512, (g, S, r) => {
@@ -217,6 +224,15 @@ function leafMaterial(kind: LeafKind): THREE.MeshStandardMaterial {
   m.onBeforeCompile = (s) => {
     sway(s, 0.0035, 0.05)
     // the crown is one soft volume: never flip a card's normal for its back face
+    // alpha-tested leaves thin out as the texture's smaller mipmaps blur their
+    // edges: a crown would shed leaves smoothly as you drive towards or away
+    // from it. Scale alpha back up by the mip level so coverage holds steady.
+    s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        vec2 px = vMapUv * vec2(textureSize(map, 0));
+        float mip = max(0.0, 0.5 * log2(max(dot(dFdx(px), dFdx(px)), dot(dFdy(px), dFdy(px)))));
+        diffuseColor.a *= 1.0 + mip * 0.28;
+      }`)
     s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')
   }
   m.customProgramCacheKey = () => `kart-leaf-${kind}`
@@ -261,14 +277,15 @@ class Parts {
     }
   }
 
-  card(at: THREE.Vector3, size: number, rot: THREE.Quaternion, normal: THREE.Vector3, shade: number, stretch = 1): void {
+  card(at: THREE.Vector3, size: number, rot: THREE.Quaternion, normal: THREE.Vector3, shade: number, stretch = 1, tint?: THREE.Color): void {
     const base = this.lp.length / 3
     const h = size / 2
     for (const [x, y] of [[-h, -h * stretch], [h, -h * stretch], [h, h * stretch], [-h, h * stretch]] as const) {
       const v = new THREE.Vector3(x, y, 0).applyQuaternion(rot).add(at)
       this.lp.push(v.x, v.y, v.z)
       this.ln.push(normal.x, normal.y, normal.z)
-      this.lc.push(shade, shade, shade)
+      if (tint) this.lc.push(shade * tint.r, shade * tint.g, shade * tint.b)
+      else this.lc.push(shade, shade, shade)
     }
     this.lu.push(0, 0, 1, 0, 1, 1, 0, 1)
     this.li.push(base, base + 1, base + 2, base, base + 2, base + 3)
@@ -304,7 +321,14 @@ function broadTree(sp: Spec, r: () => number, lod: 0 | 1): { wood: THREE.BufferG
   const H = sp.height * (0.88 + r() * 0.24), sides = lod ? 4 : 7
   // the trunk, flared at the foot
   let p = new THREE.Vector3(0, -0.4, 0), dir = new THREE.Vector3(0, 1, 0), radius = sp.trunkR * 1.5
-  const segs = lod ? 3 : 5, trunkTop = H * (sp.bare + 0.14)
+  // (the same random draws at both levels of detail: the far tree must be the
+  // near tree with fewer parts, or the swap shows as one tree turning into another)
+  const segs = 5, trunkTop = H * (sp.bare + 0.14)
+  // roots: flared buttresses where the trunk meets the ground
+  for (let k = 0; k < 4; k++) {
+    const a = k * 1.57 + r() * 0.8, out = sp.trunkR * (2.2 + r() * 1.2), up = 0.9 + r() * 0.5
+    P.tube(new THREE.Vector3(Math.cos(a) * sp.trunkR * 0.5, up, Math.sin(a) * sp.trunkR * 0.5), new THREE.Vector3(Math.cos(a) * out, -0.35, Math.sin(a) * out), sp.trunkR * 0.6, sp.trunkR * 0.14, lod ? 3 : 5, 0)
+  }
   for (let s = 0; s < segs; s++) {
     dir = dir.clone().add(new THREE.Vector3((r() - 0.5) * 0.22, 0, (r() - 0.5) * 0.22)).normalize()
     const next = p.clone().addScaledVector(dir, trunkTop / segs + (s === 0 ? 0.4 : 0))
@@ -314,7 +338,7 @@ function broadTree(sp: Spec, r: () => number, lod: 0 | 1): { wood: THREE.BufferG
     radius = rn
   }
   const grow = (from: THREE.Vector3, d: THREE.Vector3, len: number, rad: number, depth: number): void => {
-    const steps = lod || depth > 2 ? 1 : 2
+    const steps = depth > 2 ? 1 : 2
     let at = from, dd = d
     for (let s = 0; s < steps; s++) {
       dd = dd.clone().add(new THREE.Vector3((r() - 0.5) * 0.5, sp.lift + (r() - 0.5) * 0.2, (r() - 0.5) * 0.5)).normalize()
@@ -341,17 +365,45 @@ function broadTree(sp: Spec, r: () => number, lod: 0 | 1): { wood: THREE.BufferG
     c.divideScalar(tips.length)
     let reach = 0
     for (const t of tips) reach = Math.max(reach, t.distanceTo(c))
-    const n = lod ? Math.max(1, Math.round(sp.cards * 0.3)) : sp.cards
-    const size = sp.card * (lod ? 1.9 : 1)
+    // the leaves are the tree's look: the far tree keeps every one of them, the
+    // same size in the same place, so the swap with distance can't be seen
+    // (only the branch wood inside the crown, hidden anyway, gets coarser)
+    const n = sp.cards, keep = 1
+    const size = sp.card
     const nor = new THREE.Vector3(), at = new THREE.Vector3()
+    const tint = new THREE.Color()
     for (const t of tips) for (let q = 0; q < n; q++) {
+      // each clump a touch warmer or cooler than the next, like real foliage in light
+      if (q === 0) { const w = (r() - 0.5) * 0.16; tint.setRGB(1 + w, 1 + (r() - 0.5) * 0.08, 1 - w) }
+      const draw = q % keep === 0
       at.copy(t).add(new THREE.Vector3((r() - 0.5), (r() - 0.5) * 0.7, (r() - 0.5)).multiplyScalar(sp.card * 1.3))
       nor.copy(at).sub(c).normalize()
       nor.y += 0.35
       nor.normalize()
       const out = Math.min(1, at.distanceTo(c) / Math.max(reach, 1))
       const shade = 0.46 + out * 0.5 + (at.y > c.y ? 0.1 : -0.08)
-      P.card(at, size * (0.75 + r() * 0.5), randomRot(r), nor, Math.min(1.05, shade))
+      const sz = size * (0.75 + r() * 0.5), rot = randomRot(r)
+      if (draw) P.card(at, sz, rot, nor, Math.min(1.05, shade), 1, tint)
+    }
+    // fill out the crown: cards over its outer shell, so it reads as one full
+    // canopy from every side instead of separate clumps at the branch ends
+    const box = new THREE.Box3().setFromPoints(tips)
+    const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5).addScalar(sp.card * 0.35)
+    const mid = box.getCenter(new THREE.Vector3()), dir = new THREE.Vector3()
+    const shell = Math.round(tips.length * n * 0.35)
+    for (let q = 0; q < shell; q++) {
+      const u = r() * 2 - 1, th = r() * 6.28, sn = Math.sqrt(1 - u * u), depth = 0.72 + r() * 0.28
+      dir.set(sn * Math.cos(th), u * 0.85 + 0.12, sn * Math.sin(th))
+      at.set(mid.x + dir.x * half.x * depth, mid.y + dir.y * half.y * depth, mid.z + dir.z * half.z * depth)
+      nor.copy(dir).normalize()
+      nor.y += 0.35
+      nor.normalize()
+      // lit on top, in shade underneath and deep inside
+      const shade = 0.52 + Math.max(0, dir.y) * 0.4 + (depth - 0.72) * 0.4 - Math.max(0, -dir.y) * 0.12
+      const sz = size * (0.8 + r() * 0.5), rot = randomRot(r)
+      const w = (r() - 0.5) * 0.14
+      tint.setRGB(1 + w, 1, 1 - w)
+      if (q % keep === 0) P.card(at, sz, rot, nor, Math.min(1.05, shade), 1, tint)
     }
   }
   return P.geos()
@@ -363,12 +415,12 @@ function conifer(sp: Spec, r: () => number, lod: 0 | 1): { wood: THREE.BufferGeo
   const top = new THREE.Vector3(0, H, 0)
   P.tube(new THREE.Vector3(0, -0.4, 0), new THREE.Vector3(0, H * 0.5, 0), sp.trunkR, sp.trunkR * 0.55, sides, 0)
   P.tube(new THREE.Vector3(0, H * 0.5, 0), top, sp.trunkR * 0.55, 0.03, sides, 3)
-  const whorls = lod ? 7 : 14, nor = new THREE.Vector3()
+  const whorls = 14, nor = new THREE.Vector3()
   for (let w = 0; w < whorls; w++) {
     const u = w / (whorls - 1)
     const y = H * (sp.bare + (1 - sp.bare) * u * 0.97)
     const reach = (1 - u) ** 0.85 * H * 0.27 + 0.6
-    const arms = lod ? 4 : 7 - Math.floor(u * 3)
+    const arms = 7 - Math.floor(u * 3)
     const off = r() * 6.28
     for (let a = 0; a < arms; a++) {
       const th = off + (a / arms) * 6.28 + (r() - 0.5) * 0.4
@@ -382,11 +434,10 @@ function conifer(sp: Spec, r: () => number, lod: 0 | 1): { wood: THREE.BufferGeo
       const rot = new THREE.Quaternion().setFromRotationMatrix(look)
       nor.set(dx, 0.75, dz).normalize()
       const shade = 0.55 + (1 - Math.abs(u - 0.6)) * 0.3 + r() * 0.15
-      P.card(mid, Math.max(1.6, reach * 1.25) * (lod ? 1.4 : 1), rot, nor, shade, 1.05)
-      if (!lod) {
-        const rot2 = rot.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 1.2))
-        P.card(mid, Math.max(1.4, reach), rot2, nor, shade * 0.9, 1.05)
-      }
+      P.card(mid, Math.max(1.6, reach * 1.25), rot, nor, shade, 1.05)
+      // (both sprays at every distance: a far tree with half its sprays looks like another tree)
+      const rot2 = rot.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 1.2))
+      P.card(mid, Math.max(1.4, reach), rot2, nor, shade * 0.9, 1.05)
     }
   }
   return P.geos()
@@ -399,13 +450,48 @@ function variants(s: Species): { hi: Variant[]; lo: Variant[] } {
   let v = pool.get(s)
   if (v) return v
   const sp = SPECS[s], make = sp.conifer ? conifer : broadTree
-  const r = rng(s.length * 991 + 7)
-  v = { hi: [make(sp, r, 0), make(sp, r, 0)], lo: [make(sp, r, 1), make(sp, r, 1)] }
+  // each variant from its own seed, near and far alike
+  const seeds = [7, 4021, 8803, 12011].map((x) => s.length * 991 + x)
+  v = { hi: seeds.map((x) => make(sp, rng(x), 0)), lo: seeds.map((x) => make(sp, rng(x), 1)) }
   pool.set(s, v)
   return v
 }
 
+/**
+ * Which plants belong where. A species not on a biome's list is swapped for
+ * the first fallback it allows (or dropped), so a track can never put green
+ * oaks on a volcano by mistake. `dry` turns green leaves and grass to the
+ * biome's own colours; `indoor` on a call skips the check (a greenhouse).
+ */
+export const BIOME_RULES: Record<Biome, { trees: (Species | 'palm')[]; grass: boolean; dry?: number[] }> = {
+  temperate: { trees: ['oak', 'pine', 'cherry', 'dead'], grass: true },
+  coastal: { trees: ['oak', 'pine', 'palm', 'dead'], grass: true },
+  fantasy: { trees: ['oak', 'pine', 'cherry', 'rainforest', 'dead'], grass: true },
+  tropical: { trees: ['rainforest', 'palm', 'oak', 'dead'], grass: true },
+  haunted: { trees: ['spooky', 'dead'], grass: true },
+  snow: { trees: ['snowpine', 'dead'], grass: false },
+  arid: { trees: ['dead', 'palm'], grass: true, dry: [0xc8a868, 0xb89858, 0xd4b47a, 0xa88a50] },
+  volcanic: { trees: ['dead'], grass: true, dry: [0x5a4a40, 0x6a5848, 0x4a3e36, 0x7a6450] },
+  urban: { trees: ['oak', 'cherry', 'palm'], grass: true },
+  underwater: { trees: [], grass: false },
+  space: { trees: [], grass: false },
+  indoor: { trees: [], grass: false },
+}
+
+/** The species this biome allows in place of `want`, or null for none. */
+export function allowedTree(biome: Biome, want: Species | 'palm'): Species | 'palm' | null {
+  const ok = BIOME_RULES[biome].trees
+  if (ok.includes(want)) return want
+  const swap: Partial<Record<Species | 'palm', (Species | 'palm')[]>> = {
+    oak: ['dead'], cherry: ['oak', 'dead'], rainforest: ['oak', 'dead'], pine: ['snowpine', 'dead'], snowpine: ['pine', 'dead'], palm: ['dead'],
+  }
+  for (const s of swap[want] ?? []) if (ok.includes(s)) return s
+  return null
+}
+
 export interface ForestOpts {
+  /** Planted inside something (a greenhouse dome): the biome check is skipped. */
+  indoor?: boolean
   /** Size against the species' natural size. */
   scale?: [number, number]
   /** Solid trunk radius in metres, 0 for trees too far off to reach. */
@@ -416,21 +502,48 @@ export interface ForestOpts {
 
 const CELL = 170
 const NEAR = 170
+// a cell switches back to far detail only once it is this much further off (no flicker at the edge)
+const HYST = 30
 const FAR = 1100
 
 /** Plant trees at these spots, in cells that switch detail with distance. */
 export function forest(k: BuildKit, species: Species, spots: THREE.Vector3[], o: ForestOpts = {}): void {
   if (!spots.length) return
+  if (!o.indoor) {
+    const ok = allowedTree(k.track.biome, species)
+    if (ok !== species) {
+      console.warn(`[biome] ${k.track.id} (${k.track.biome}): ${species} trees ${ok ? `become ${ok}` : 'dropped'}`)
+      if (!ok || ok === 'palm') return
+      species = ok
+      if (ok === 'dead') o = { ...o, tints: undefined }
+    }
+  }
   const { d, world: w } = k
   const v = variants(species), sp = SPECS[species]
   const [s0, s1] = o.scale ?? [0.85, 1.25]
   const cells = new Map<string, { mats: THREE.Matrix4[][]; tints: THREE.Color[][]; x: number; z: number; n: number }>()
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0)
-  for (const s of spots) {
+  let steep = 0, buried = 0
+  for (const spot of spots) {
+    let s = spot
+    if (!o.indoor) {
+      // standing on the ground (not on an island or a deck far above it):
+      // never on a slope so steep the hill swallows the trunk, never floating
+      const g = w.terrainAt(s.x, s.z)
+      if (Math.abs(s.y - g) < 8) {
+        const r = 1.7
+        const hs = [g, w.terrainAt(s.x + r, s.z), w.terrainAt(s.x - r, s.z), w.terrainAt(s.x, s.z + r), w.terrainAt(s.x, s.z - r)]
+        const lo = Math.min(...hs), hi = Math.max(...hs)
+        if (hi - lo > 2.3) { steep++; continue }
+        s = new THREE.Vector3(s.x, lo, s.z)
+      }
+      // not inside a rock, a building or a wall
+      if (w.solidsNear(s.x, s.z, 0.5).some((q) => (q.hx !== undefined || q.r > 2.2) && w.overlaps(q, s.x, s.z, 0.4))) { buried++; continue }
+    }
     const key = `${Math.floor(s.x / CELL)},${Math.floor(s.z / CELL)}`
     let c = cells.get(key)
-    if (!c) { c = { mats: [[], []], tints: [[], []], x: 0, z: 0, n: 0 }; cells.set(key, c) }
-    const sc = s0 + d.rand() * (s1 - s0), which = d.rand() < 0.5 ? 0 : 1
+    if (!c) { c = { mats: v.hi.map(() => []), tints: v.hi.map(() => []), x: 0, z: 0, n: 0 }; cells.set(key, c) }
+    const sc = s0 + d.rand() * (s1 - s0), which = Math.min(v.hi.length - 1, Math.floor(d.rand() * v.hi.length))
     q.setFromAxisAngle(up, d.rand() * 6.28)
     m4.compose(new THREE.Vector3(s.x, s.y - 0.15, s.z), q, new THREE.Vector3(sc, sc * (0.92 + d.rand() * 0.16), sc))
     c.mats[which]!.push(m4.clone())
@@ -439,6 +552,8 @@ export function forest(k: BuildKit, species: Species, spots: THREE.Vector3[], o:
     c.x += s.x; c.z += s.z; c.n++
     if (o.solid !== 0) w.addPost(s.x, s.z, (o.solid ?? sp.trunkR * 1.1) * sc)
   }
+  if (steep + buried) (globalThis as { __treeDrop?: Record<string, number> }).__treeDrop ??= {}
+  if (steep + buried) { const t = (globalThis as unknown as { __treeDrop: Record<string, number> }).__treeDrop; t[k.track.id] = (t[k.track.id] ?? 0) + steep + buried }
   const wood = woodMaterial(sp.bark), leaf = leafMaterial(sp.leaf)
   const groups: { near: THREE.Object3D[]; far: THREE.Object3D[]; x: number; z: number }[] = []
   const add = (geo: THREE.BufferGeometry, mat: THREE.Material, mats: THREE.Matrix4[], cast: boolean, cols?: THREE.Color[]): THREE.InstancedMesh => {
@@ -449,7 +564,7 @@ export function forest(k: BuildKit, species: Species, spots: THREE.Vector3[], o:
   }
   for (const c of cells.values()) {
     const g = { near: [] as THREE.Object3D[], far: [] as THREE.Object3D[], x: c.x / c.n, z: c.z / c.n }
-    for (const which of [0, 1]) {
+    for (let which = 0; which < v.hi.length; which++) {
       const mats = c.mats[which]!, cols = c.tints[which]!
       if (!mats.length) continue
       const hi = v.hi[which]!, lo = v.lo[which]!
@@ -466,7 +581,7 @@ export function forest(k: BuildKit, species: Species, spots: THREE.Vector3[], o:
     if (++tick % 10) return
     const cx = f.camera.position.x, cz = f.camera.position.z
     for (const g of groups) {
-      const dist = Math.hypot(g.x - cx, g.z - cz), near = dist < NEAR
+      const dist = Math.hypot(g.x - cx, g.z - cz), near = dist < (g.near[0]?.visible ? NEAR + HYST : NEAR)
       for (const o2 of g.near) o2.visible = near
       // past this the fog has most of them anyway: long laps would draw every tree
       for (const o2 of g.far) o2.visible = !near && dist < FAR
@@ -535,6 +650,8 @@ function grassMaterial(): THREE.MeshStandardMaterial {
 }
 
 export interface GrassOpts {
+  /** Grown inside something (a greenhouse dome): the biome check is skipped. */
+  indoor?: boolean
   /** Tufts per metre of road, both sides together. */
   density?: number
   /** Furthest from the road edge (m). */
@@ -546,6 +663,11 @@ export interface GrassOpts {
 
 /** Tufts along both sides of the road, in stretches that fade out behind you. */
 export function grass(k: BuildKit, o: GrassOpts): void {
+  if (!o.indoor) {
+    const rule = BIOME_RULES[k.track.biome]
+    if (!rule.grass) { console.warn(`[biome] ${k.track.id}: no grass in ${k.track.biome}`); return }
+    if (rule.dry) o = { ...o, colors: rule.dry }
+  }
   const { circuit: c, world: w, d } = k
   const per = o.density ?? 3.2, reach = o.reach ?? 24, [h0, h1] = o.height ?? [0.6, 1.25]
   const STRETCH = 45 // samples
@@ -567,7 +689,9 @@ export function grass(k: BuildKit, o: GrassOpts): void {
       if (o.test && !o.test(x, z, y)) continue
       if (d.roadGap(x, z) < 0.4) continue
       const s = h0 + d.rand() * (h1 - h0)
-      const m = new THREE.Matrix4().compose(new THREE.Vector3(x, y - 0.06, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), d.rand() * 6.28), new THREE.Vector3(s * 1.1, s, s * 1.1))
+      // (set on the lower of the ways the ground mesh can be cut: on a bank the plain
+      // blend stood tufts in mid-air above the drawn ground)
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(x, w.terrainLow(x, z) - 0.06, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), d.rand() * 6.28), new THREE.Vector3(s * 1.1, s, s * 1.1))
       mats.push(m)
       tint.push(cols[Math.floor(d.rand() * cols.length)]!.clone().offsetHSL(0, 0, (d.rand() - 0.5) * 0.06))
     }

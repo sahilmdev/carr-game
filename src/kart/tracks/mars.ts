@@ -57,6 +57,7 @@ function dome(k: BuildKit, x: number, z: number, r: number, inside = false): voi
  */
 export const mars: TrackDef = {
   id: 'mars',
+  biome: 'space',
   name: 'Mars Colony',
   news: ['THE ROBOT BRIDGE IS OPEN', 'LAUNCH - THE STORM THICKENS'],
   ambience: 'desert',
@@ -124,8 +125,9 @@ export const mars: TrackDef = {
     [-425.8, 18, -172.0, { raised: true, w: 28 }],
     [-388.6, 6, -46.4],
     [-303.9, 4, 34.8],
-    [-249.4, 6, 60.3, { raised: true, deck: 'glass', rail: 'LR' }],
-    [-197.2, 3, 76.6, { deck: 'steel' }],
+    // (open desert where the dome stood: no glass deck or steel floor any more)
+    [-249.4, 6, 60.3],
+    [-197.2, 3, 76.6],
     [-127.6, 2, 71.9],
     [-63.8, 2, 34.8],
   ],
@@ -156,7 +158,9 @@ export const mars: TrackDef = {
       // lap 1; after that two of its panels are swung in and out by robot arms
       name: 'Robot bridge', from: 7, to: 18, odds: 0,
       points: [
-        [290.5, 11, -360, { raised: true, rail: 'LR', deck: 'steel', w: 14 }],
+        // (starts low, level with the main road where they part: it used to climb
+        // straight away and its edge hung over the main road's lanes)
+        [290.5, 8.6, -362, { raised: true, rail: 'LR', deck: 'steel', w: 14 }],
         [290.5, 12, -410, { raised: true, rail: 'LR', deck: 'steel', w: 14 }],
         [290.5, 12.5, -432, { gap: true }],
         [290.5, 13, -454, { raised: true, rail: 'LR', deck: 'steel', w: 14 }],
@@ -214,40 +218,25 @@ export const mars: TrackDef = {
     mountainRing(root, -60, -380, { inner: 1300, outer: 3200, height: 380, rock: 0x9a5a3a, seed: 31 })
 
     // ── domes; the big one has a garden inside and the road runs through it
-    for (const dm of DOMES) dome(k, dm.x, dm.z, dm.r, dm.road)
-    const big = DOMES[0]!
-    const inside = (x: number, z: number) => Math.hypot(x - big.x, z - big.z) < big.r - 6
-    forest(k, 'oak', d.spots(26, 6, 30, { clear: 6, test: (x, z) => inside(x, z) }), { scale: [0.55, 0.85], tints: [0xa8d088, 0x98c478] })
-    grass(k, { density: 2.5, reach: 30, height: [0.4, 0.9], colors: [0x6a9a48, 0x5a8a40, 0x7aa858], test: (x, z) => inside(x, z) })
+    // (the big dome the road ran through, its garden and airlocks are gone on request: open desert there)
+    const SMALL = DOMES.filter((dm) => !dm.road)
+    for (const dm of SMALL) dome(k, dm.x, dm.z, dm.r, false)
     // the dome's glass edge is solid except where the road goes in and out
-    for (const dm of DOMES) for (let q = 0; q < 72; q++) {
+    for (const dm of SMALL) for (let q = 0; q < 72; q++) {
       const a = (q / 72) * Math.PI * 2, x = dm.x + Math.cos(a) * dm.r, z = dm.z + Math.sin(a) * dm.r
       if (d.roadGap(x, z) > 2) w.addPost(x, z, 1.4)
     }
-    // airlock portals where the road meets the glass
-    const locks = new Mesher()
-    for (let i = 0; i < c.count; i += 1) {
-      const p = c.samples[i]!, dd = Math.hypot(p.x - big.x, p.z - big.z)
-      const q = c.samples[(i + 1) % c.count]!, dq = Math.hypot(q.x - big.x, q.z - big.z)
-      if ((dd - big.r) * (dq - big.r) > 0) continue
-      const t = c.tangents[i]!, r = c.rights[i]!, half = c.widths[i]! / 2 + 1.2, yaw = Math.atan2(-t.x, -t.z)
-      for (const s of [-1, 1]) locks.box(1.4, 9, 3, p.x + r.x * s * half, p.y + 4.5, p.z + r.z * s * half, 0xe8e6e0, yaw)
-      locks.box(half * 2 + 1.4, 1.4, 3, p.x, p.y + 9, p.z, 0xe8e6e0, yaw)
-      locks.box(half * 2 + 1.6, 0.4, 3.2, p.x, p.y + 8, p.z, 0xff7a4a, yaw)
-    }
-    place(k, locks, surface('paint'))
 
     lavaTube(k, c.branches[1]!)
     const pit = miningPit(k)
     const bridge = robotBridge(k, c.branches[2]!)
     k.onFrame((f) => { pit(f.time, f.dt); bridge(f) })
 
-    // the glass tube: hoops and panes over the raised road
+    // legs under the raised glass road (its tunnel of hoops is gone with the dome, on request)
     const tube = new Mesher()
     for (let i = 0; i < c.count; i += 4) {
       if (c.deck[i] !== 5) continue
       const p = c.samples[i]!, t = c.tangents[i]!, half = c.widths[i]! / 2 + 1
-      tube.add(new THREE.TorusGeometry(half + 0.3, 0.22, 6, 24, Math.PI), trs(p.x, p.y - 0.4, p.z, Math.atan2(-t.x, -t.z), 1), 0xd8dcdc)
       if (i % 12 === 0) tube.post(0.5, 0.6, p.y - w.terrainAt(p.x, p.z), p.x, w.terrainAt(p.x, p.z), p.z, 0xa8acb0, 8)
     }
     place(k, tube, surface('metal', { rough: 0.3, metal: 0.7 }), false)
@@ -316,7 +305,7 @@ export const mars: TrackDef = {
     place(k, rocks, surface('rock'))
     d.prop('bk:namaqualand_boulder_03', d.spots(30, 8, 80, { clear: 8 }).map((s) => trs(s.x, s.y - 0.4, s.z, d.rand() * 6, 1.6 + d.rand() * 2)), 1, new THREE.Color(1, 0.62, 0.48))
     d.prop('moon_rock_03', d.spots(40, 4, 60, { clear: 5 }).map((s) => trs(s.x, s.y, s.z, d.rand() * 6, 2 + d.rand() * 3)), 0.9, new THREE.Color(0.95, 0.55, 0.4))
-    crates(d, d.spots(14, 2, 8, { from: 0.85, to: 0.98, clear: 1.6 }), 0xd8d4cc)
+    // (no crates here: taken out on request)
 
     // two small moons hang in the sky
     for (const [dx, dy, dz, s] of [[-900, 520, -1400, 34], [1200, 340, -900, 20]] as const) {
@@ -349,7 +338,8 @@ export const mars: TrackDef = {
     const dunes: { x: number; z: number; r: number; surface: 'sand'; on: boolean }[] = []
     const duneMat = new THREE.MeshStandardMaterial({ color: 0xc8805a, roughness: 1 })
     const duneMeshes: THREE.Mesh[] = []
-    for (const fr of [0.09, 0.4, 0.6, 0.93]) {
+    // (no heaped dunes on the road any more: they read as mounds dumped in the lane)
+    for (const fr of [] as number[]) {
       const i = Math.floor(c.count * fr), p = c.samples[i]!, r = c.rights[i]!
       const off = (fr * 10 % 2 < 1 ? 1 : -1) * c.widths[i]! * 0.22
       const patch = { x: p.x + r.x * off, z: p.z + r.z * off, r: 7, surface: 'sand' as const, on: false }
@@ -533,7 +523,7 @@ function miningPit(k: BuildKit): (t: number, dt: number) => void {
     mesh.castShadow = true
     g.add(mesh)
     root.add(g)
-    const s: Solid = { x: 0, z: 0, r: 0, hx: 3.8, hz: 6.2, cos: 1, sin: 0, top: 1e6 }
+    const s: Solid = { x: 1e6, z: 1e6, r: 0, hx: 3.8, hz: 6.2, cos: 1, sin: 0, top: 1e6 } // (parked far away until the first frame places it: it used to sit on the start line)
     w.movers.push(s)
     trucks.push({ m: g, s, ph: q * 2.1 })
   }
@@ -605,9 +595,22 @@ function robotBridge(k: BuildKit, br: Circuit): (f: FrameInfo) => void {
     return { deck, mid, yaw, r, side, base, top: mid.y + 15, jib, lampMat, ph: q * 4.5, ya: a.y, yb: b.y }
   })
   // lap 1: a barrier and a sign across the bridge's start
-  const s0 = br.samples[3]!, t0 = br.tangents[3]!, r0 = br.rights[3]!, yaw0 = Math.atan2(-t0.x, -t0.z)
+  // (set where the bridge has come clear of the main road: at its very start it
+  // still lay over the main road and blocked four of its five lanes on lap 1)
+  const mainC = k.circuit
+  let bi = 3
+  for (; bi < Math.min(br.count - 1, 80); bi++) {
+    const q = br.samples[bi]!
+    let clear = true
+    for (let j = 0; j < mainC.count && clear; j++) {
+      const m = mainC.samples[j]!
+      if (Math.abs(m.y - q.y) < 8 && Math.hypot(m.x - q.x, m.z - q.z) < mainC.widths[j]! / 2 + br.widths[bi]! / 2 + 4) clear = false
+    }
+    if (clear) break
+  }
+  const s0 = br.samples[bi]!, t0 = br.tangents[bi]!, r0 = br.rights[bi]!, yaw0 = Math.atan2(-t0.x, -t0.z)
   const bar = new Mesher()
-  bar.box(br.widths[3]! + 2, 1.2, 0.8, s0.x, s0.y + 0.9, s0.z, 0xff7a4a, yaw0)
+  bar.box(br.widths[bi]! + 2, 1.2, 0.8, s0.x, s0.y + 0.9, s0.z, 0xff7a4a, yaw0)
   for (let q = -2; q <= 2; q++) bar.box(0.6, 1.4, 0.9, s0.x + r0.x * q * 3.4, s0.y + 0.7, s0.z + r0.z * q * 3.4, 0xe8e2d0, yaw0)
   const barM = place(k, bar, metal)
   const barriers: Solid[] = []
@@ -628,7 +631,8 @@ function robotBridge(k: BuildKit, br: Circuit): (f: FrameInfo) => void {
     br.shut = !open
     if (br.join) br.join.odds = open ? 0.5 : 0
     barM.visible = !open
-    for (const sd of barriers) sd.r = open ? 0 : 2.2
+    // (gone completely when open: shrunk to nothing it still stopped a car on the spot)
+    for (const sd of barriers) sd.top = open ? -1e6 : 1e6
     sparks.forEach((sp, q) => { sp.material.opacity = !open && Math.sin(f.time * 23 + q * 5) > 0.3 ? 0.9 : 0 })
     for (const p of panels) {
       // in for six seconds, out for three: on lap 1 the panels stay out

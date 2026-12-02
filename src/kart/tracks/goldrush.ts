@@ -72,6 +72,7 @@ const POINTS: TrackPoint[] = [
 
 export const goldrush: TrackDef = {
   id: 'goldrush',
+  biome: 'arid',
   name: 'Gold Rush Line',
   ambience: 'desert',
   width: 18,

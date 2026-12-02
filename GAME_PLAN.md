@@ -64,8 +64,8 @@ All 19 are confirmed (16 plus Desert Run, Splash Falls and Tornado Plains, added
 ## Cups
 - Comet: Cosmos Bay, Rainforest Run, Blossom Pass, Neon City
 - Nova: Deep Blue, Volcano Run, Bobsleigh Peak, Sky Islands
-- Eclipse: Midnight Carnival, The Great Dam, Skyline Cranes, Mars Colony
-- Frontier: Desert Run, Splash Falls, Tornado Plains
+- Eclipse: Midnight Carnival, The Great Dam, Skyline Cranes, Mars Colony, Clockwork Tower
+- Frontier: Desert Run, Splash Falls, Canyon Cable, Beanstalk
 - Supernova: Hollow Manor, Ghost Galleon Bay, Storm Coast, Solar Crown (the finale)
 
 ## What each cup is
@@ -236,3 +236,285 @@ Each of these replaces the 2026-11-13 description above where they differ.
 - Road tone fix: `tone` and `sheen` given as plain numbers (0.95, 0.5) were read as colour codes, which came out pure black, so those asphalt roads showed only reflections. A number up to 4 is now a brightness multiplier (Build.ts `shade`). Roads re-checked by eye: Cranes, Desert, Galleon, Manor, Mars, Splash, Storm, Tornado, Volcano, Carnival. Mars's dirt is now tinted dusty tan (0xcc9e80); Cranes's steel deck darkened like Solar Crown's.
 - Deep Blue lengthened to about 51-58 s: a wider first tube, and the sunken-city tube is a long loop north; the maintenance tube winds through the kelp so it stays a fair shortcut. The whirlpool and currents point at the right road points again.
 - Volcano Run lengthened: the shore road runs on round two western headlands and over a short causeway along the waterline.
+- Graphics pass on every race (2026-11-15), all in the shared pipeline so it costs almost nothing per frame (the game runs on Intel Iris Xe, so no ambient occlusion): sharpening in the grade pass (kept inside the neighbours' range, off while the screen streaks at speed); a film contrast curve and vibrance (`uCurve`, `uVibrance`); fog thinned to 55% close to the camera and building to full by 180 m; bloom threshold raised from 1 to 1.25 so white paint in the sun no longer glows. Per track: road lift retuned on Storm, Splash, Desert and Tornado (it had been set while the tone bug made the asphalt black); Bobsleigh exposure and snow tints brought down so the snow has shape; Splash kerbs and edge lines toned down. Before and after sheets are in `shots/`.
+- Graphics round 2 (2026-11-15), the five weakest tracks: Deep Blue's water and fog colour deepened from cyan to blue so distance reads as depth; Ghost Galleon Bay and Haunted Manor given real moonlight (`sun: 8, hemi: 2.9`, was 1.35 / 1.9) and lighter terrain tints, so the land beside the road is no longer black; Galleon's sky top turned navy against the teal horizon; Splash Falls sky made a full blue (`mix: 1`, deeper top) where it was grey-white; Volcano saturation up. Before and after in `shots/graphics_round2.jpg`.
+- Rival and rescue fixes (2026-11-15, after an all-track run with a recorder on every rescue):
+  - Rival "mistakes" on an open deck: the open-edge check looked only at the road ~60 m ahead, so on an unrailed roof with a railed deck ahead a mistake ran the car 13 m wide, straight off the side. It now checks where the car is as well (`Rival.ts`, `openL`/`openR`/`openW`). Carnival went from 3-5 rival rescues a race to none; Cranes and Solar Crown also clean.
+  - Tornado Plains: the big barn's collision walls were turned the wrong way (`-yaw`), lying across the farm track; rivals drove into them and were rescued. Fixed.
+  - Midnight Carnival: the second roof run ends one car sooner (`ROOFS[1]` to -212) with a longer, wider ramp down to the Ferris wheel car.
+  - Rescue: a car more than 20 m below the road (a pit, a canyon floor) is picked up from up to 150 m away instead of 60, so nobody sits on the floor of the Mars pit for ten seconds.
+  - Still seen, all at boost-only leaps or timed gaps: Ghost Galleon Bay 0.44-0.48 of the lap, Cosmos Bay 0.91, The Great Dam 0.68, Mars robot bridge.
+  - Ghost Galleon Bay: wooden decks darkened (`road.wood: 0.38`, a new `RoadStyle.wood`). Menu pictures retaken for Deep Blue, Galleon, Manor, Splash and Volcano.
+- Road-obstruction scan of all 19 tracks (2026-11-15): `__clutter` for visible objects plus a solid probe across five lanes of every road. Main roads are clear everywhere. One real fault: Mars Colony's lap-1 "bridge closed" barrier stood at the fork and blocked four of the main road's five lanes; it now stands down the bridge where it has left the main road (Mars went from 2-3 rescues a race to none). The Mars haul trucks' solids also sat on the start line until the first frame; they start far away now. Everything else the probe found is deliberate: the two shortcut obstacles on each side route (`shortcutRisk.ts`), Blossom's drift gate, the Dam's flood gate, Manor's gallery doors and cellar boards.
+- Wonder Cup, four new tracks (2026-11-16): Canyon Cable, Clockwork Tower, Paper City, Beanstalk. Each is built from engine pieces already proven elsewhere (moving decks, force zones, branches, surface patches); none needed new physics.
+  - Canyon Cable (`canyon`, 3.4 km, laps 54-57 s). Rim road, a ledge road down the canyon wall, the ford, back up the far wall, then home across 230 m of air on a stream of moving flat-deck gondolas (`cableway`). The timber trestle is the safe, longer branch. Lap 2 the gondolas sway; last lap a flash flood drags you at the ford. Fixed during testing: the tower legs stood inside the road's edge at the lips and stopped cars dead; gondolas widened to 12.5 m.
+  - Clockwork Tower (`clock`, 2.9 km, laps 47-58 s). Inside a clock the size of a cathedral. Three meshed gears lie in the road (swirl zones): the side turning your way carries you, the other holds you back, so you weave. A pendulum's bob is the bridge over a gap, swinging across the road. Then a spiral down round the mainspring. The Long gallery is the safe branch. Lap 2 the gears speed up and the pendulum swings wider; last lap the clock strikes every seven seconds and the gears reverse.
+  - Paper City (`paper`, 3.7 km, laps 51-56 s). A pop-up town of folded card on a cream page. Flaps in the road fold up into ramps on a cycle, and the river bridge is two leaves of a page that lift. The road runs straight down one face of an origami mountain; the Foothill road goes round it. Lap 2 the page turns and a second, taller town pops up; last lap ink blots on the road hold you (mud patches). The first version had a paper-plane glide off the mountain, dropped because the mountain's slope is gentle and gliders landed on the hillside below the glide line and were rescued.
+  - Beanstalk (`beanstalk`, 3.5 km, laps 62-66 s: a little over target, the spiral climb is slow). Out of a cottage garden, twice round a giant beanstalk up through the clouds, along a cloud road where two gaps are bridged by giant leaves that bob like springs, through a castle on the clouds (or round its battlements), and one long descent home. Lap 2 wind above the clouds and the leaves bob harder; last lap the giant's footsteps shake the sky and jolt the leaves.
+  - All four are in the new Wonder Cup, with menu pictures in `public/previews`.
+
+## Round of 2026-11-16 (after the Wonder Cup)
+- Removed Paper City and Tornado Plains from the game (asked for). Their source and menu pictures were moved out of the project to `../removed-tracks/`, not deleted. The Wonder Cup is gone: Canyon Cable and Beanstalk joined the Frontier Cup, Clockwork Tower the Eclipse Cup. 21 races.
+- Biome rules for scenery (`art/foliage.ts` `BIOME_RULES`). Every track now declares `biome` (temperate, coastal, tropical, snow, arid, volcanic, urban, underwater, space, indoor, fantasy, haunted). `forest()`, `grass()`, `Dresser.trees()`, `crowns()` and leafy scanned props are checked against it: a species the biome doesn't allow is swapped (oak to dead on a volcano, pine to dead in a desert) or dropped, grass in arid and volcanic land takes dry straw or ash colours, and a sea floor, a star or an indoor track gets no plants at all. Each swap logs a `[biome]` warning. A greenhouse passes `indoor: true` (Mars's dome garden). Fixed by hand as well: Volcano's green oaks by the sea are now burnt snags, Canyon Cable's rim pines are bleached dead trees and its scrub is dry.
+- Beanstalk climbs much higher: the spiral rises 10 m per eighth of a turn (was 6.6) on a 72 m radius, so the cloud road and castle are at about 165-176 m (were 112-122); the stalk is 330 m tall; the descent is one steady plunge. Laps 63-70 s.
+- Deep Blue rebuilt as one continuous tube race: every stretch is a big 16 m tube that you drive all the way round (the road is hidden inside them, `road.hideInTube`), and the tube floor is darker glass in lit panels. The tubes climb over the reef, plunge 70 m into the trench and swoop back up. Where the ways fork they meet in tall glass pressure halls with steel collars on each tube mouth. Branches are narrower tubes: the Wreck tube straight through the galleon, the Maintenance tube low under the kelp. Pressure gates (bulkheads across part of the circle) in the galleon tube, the trench and the sunken city; they close further from lap 2, and on the last lap the galleon's gates lose their locks and roll to and fro round the tube. The old jump over a broken tube, the whirlpool basin, the vent field and the currents are gone (they belonged to the open road). 3.4 km, laps 51-59 s, no rescues.
+- Clockwork Tower re-laid with real climbs, drops and S-bends: the east climb sweeps up 30 m to a fourth gear, a turntable in the hairpin at the top; the far side drops away in an S; over the escapement, a steeper spiral down the mainspring nearly to the floor, and a winding climb back up through the frame. The road is flat and unbanked under every gear (a banked road left the gear plates standing 1.5 m proud, and cars hit them). 3.1 km, laps 56-64 s, no rescues.
+
+- Roadside scenery layer (`art/roadside.ts`, 2026-11-16). Why most tracks looked empty: nothing was failing to load; the tracks simply asked for very few props (Galleon 76, Neon 100, Cranes 112, Beanstalk 110, Splash 180 along 3+ km), and some scanned props come at real size (a moon rock is 0.5 m) so at the old scales they were pebbles. Now every outdoor track gets a shared layer from its biome after its own build, in three bands each side: near (shrubs, flowers, stones, stumps, kerbside furniture), mid (boulders, single trees), far (tree clumps, big rocks). Props are sized in metres from the model's own bounds and stood on their foot; rocks take the land's tint (red on Mars, black on the volcano, tan in the desert). Nothing is placed on roads, over tunnels or tubes, in water, on steep slopes or up cliffs above the road. 600-1,900 extra pieces per track. Off for tracks that dress themselves fully or have no open ground (`roadside: { skip: true }`: Dam, Blossom, Rainforest, Sky, Clock, Deep, Solar); thinner on Bay; Splash fenced to its land. Cranes gets none (it races on roofs). Two-lap races on 13 tracks after the change: no player falls, crash counts unchanged.
+- Road clutter sweep of all 21 races (2026-11-16). The cause of props "reappearing" on the road: scanned props are drawn only near the camera, so their batches start hidden, and the clean-up pass (`tidyProps`) skipped hidden batches. Anything in a batch that was still hidden at load (most of them) was never taken off the road and switched on as you drove up. Now every batch is tidied, and a prop is also taken away if it leans more than half a metre over the road's edge. That alone removed 222 pieces from Rainforest Run's roads, 50 from Sky Islands, 24 from Blossom Pass. The dev scanner `__clutter` had the same blind spot; it now checks hidden batches, the corners of each prop's footprint, and ignores triangles the road carver has already dropped. Other fixes: Clockwork Tower's brass columns stood a metre inside the road edge (34 crashes in a 3-lap race, now 2) and are now outside it and kept off forks; one Sky Islands ruin column stood in the lane; Hollow Manor's house walls and corner towers were solid all the way down through the Cellar vault under the house (invisible walls along and across it); solids can now start at a height (`floor` on `addPost`/`addBox`). `__race` takes `routes: 'all' | 'none'` to force every branch or none, and logs where the player crashed. Every race was run for 3 laps both ways (42 races): all finish, no errors, every branch driven except Midnight Carnival's "Inside the cars" and Hollow Manor's Cellar, which the test driver will not take (both scanned clean). Remaining solids in lanes are all deliberate: Neon's alley crates, Cranes' swinging loads, Manor's gallery doors and hedge maze, Deep Blue's pressure gates, Mars's storm dunes, the shortcut booms.
+
+## Playtest fixes (2026-11-21)
+From the playtest notes on the first three cups.
+- Cars: the Vortex SR was facing backwards (`turn: true`). Wheels never take the body paint on any model: tyres black, rims silver (HQ models included).
+- Start line: laid on the road's own surface from kerb to kerb (it was a raycast drape that missed part of the width).
+- Deep Blue: tubes now drive with the car's real engine, nitro, boost pads and flames (`Car.pathSpeed`), so they're no slower than the road and the nitro flame never sticks. Boost rings in the tubes (pads now kick inside tube mode). A car reaching a tube in the air goes straight into tube mode, so it can no longer land on the hidden road under the glass and drive off its open edge (the way out of the tube). The giant ribcage is gone; sea-floor scenery stays 16 m clear of every tube. From lap 2 every pressure gate rolls to and fro round the tube; on the last lap the galleon's swing much further.
+- Volcano Run: the sea round the island is molten lava (water style `lava`: dark crust plates with glowing seams), and the lifeguard tower is gone; scene brighter. The cave: the orange glow sprite and the ring of rocks at the mouth hung into the road and are gone; the bore is one continuous rough basalt skin, warm near the floor. Engine-wide: the ground over every tunnel is kept clear of the bore (it came down through the roof at a mountain's foot), and an opening is cut in the ground mesh at each tunnel mouth (`terrainMaterial` portals). Scattered scenery is never placed beside tunnel or tube stretches.
+- Camera: rock between the camera and the car pulls the camera in (`unblockCamera`), on every track. Out of the volcano's shaft it stayed behind in the rock.
+- Trees: the near and far versions of each tree are now the same tree (same seed, same random draws, the far one just draws fewer parts), so the swap at the edge of a forest cell no longer turns one tree into another.
+- Rain: no drops painted on the lens; the falling streaks are fainter. Blossom's petals are real tumbling petal shapes (`petals()`), not round dots.
+- Shield: a thin, close energy field with a hexagon lattice at the rim. Item icons: dark glass discs, thin coloured ring, clean line symbols.
+- Neon traffic glides between road samples (it hopped 2 m at a time).
+- Drifting: Space is the drift key. Steer while holding it above ~16 m/s and the car slides in that direction until you let go; steering into the slide tightens it, away widens it; letting go pays the drift boost. Brake is S / Down only (brake + steer still powerslides). Space in the air still does a trick.
+- Bobsleigh: the summit chalets, flags and crowd are replaced with snow pine forest round the start and finish. The Forest trail has a lit timber gate over its entrance and an arrow board on the main road before the split.
+- The Great Dam: the town blocks at the start are replaced with woods; trees are kept inside the ring of mountains.
+- Clockwork Tower: the floor under the galleries has great flat gears turning, axles, drive shafts and pools of lamplight.
+- Midnight Carnival is on a new "Coming Soon" shelf (not raceable, its picture shows); the Eclipse Cup is Dam, Cranes, Mars, Clock.
+
+## Second round of playtest fixes (2026-11-21)
+- Volcano Run: the dark shards on the beach straight were the "rock stacks" in the lava sea: the coast-rocks model is a flat 60 m spread of rocks and it was scaled 4-10x, so each stack reached hundreds of metres, across the road. They're boulders now. Storm Coast placed the same model the same way; it's at real size there now.
+- Volcano Run's lava tube, rebuilt: an arch of piled dark rock round the mouth with a lintel stone; a faceted basalt bore (each face shaded by which way it turns, warm low down, dark in the roof), only ever wider than the road needs; heavy rock ribs every 16 samples; thin glowing seams of lava wandering through the walls; lava channels along both wall feet; rocks hanging from the roof with their tips always 6 m or more over the road; small warm glows on the walls; lamps up the shaft and a ring of lamps round the way out at the top.
+- Deep Blue's "grey slab" was a rival's car right against the camera (they roll round the tube walls past it). Any rival within 3.6 m of the camera hides until it moves off.
+- Trees: four shapes per species instead of two; flared roots at the foot; the crown filled out with leaf cards over its outer shell (lit on top, shaded under and inside) so it reads as one canopy, not clumps at the branch ends; each clump a touch warmer or cooler; a denser leaf texture with a dark under-layer. Near and far are still the same tree.
+- Gliding (every track): while the wings are out, a glider holds at least the airspeed it needs to reach the road beyond from its height, so a slow launch (after a crash) no longer falls short. A version that also steered the glider was tried and made Volcano worse, so it was taken out.
+- The Great Dam: the Service bridge has one boost strip, not two, its end is wider, and a rail runs round the outside of the merge bend (a right-hander); test runs on nitro went off there into the hillside and then fell short of the gorge.
+- Cosmos Bay: the falls were at the Pier fork, not the jump: drivers heading for the pier cut the corner and dropped into the water beside its narrow root. The root is now a wide apron (24 m, narrowing to 16). A second boost strip sits on the pier ramp (the first one's kick ran out before the lip). The drawbridge lifts lower (3 m, 4.5 m from lap 2).
+- Bobsleigh: the Forest trail now leaves on the left-hander before the old turn-off: the chute bends left and the trail carries straight on into the trees, with the gate dead ahead (it left at a right angle through a notch in the wall).
+- Road clutter pass (`tidyProps`), engine-wide: when it takes a prop off a road it now removes that prop's collision post too (a tree's picture gone but its trunk left behind was an invisible wall), and it never adds a post that would touch any road at that height.
+- Still open: on Volcano, gliders off the crater sometimes drift wide and hit the hillside beside the landing ramp, and rivals sometimes miss the steam-vent jump; the Dam's broken bridge landing scrapes at speed; the test car brushes the left rail on the tunnel bend before the volcano shaft.
+
+## Third round of playtest fixes (2026-11-24)
+
+Done:
+- Menu: Grand Tour tab removed; Meridian GT car and Canyon Cable race removed (Frontier Cup now has 3 races until a replacement is chosen).
+- Wheels: tyres black and rims silver on every car, whatever colours the model shipped with.
+- Start line: now spans the full road on every track (the prop clean-up pass was cutting it away).
+- Trees: the far version keeps every leaf clump (no more trees changing as you approach), switch-over has hysteresis, leaf coverage held steady across mipmaps.
+- Items: "?" in every item crystal; HUD shows the item's name and what it does, and a "?" roulette while rolling; clearer icons.
+- Shield: rebuilt as a crisp geodesic dome; turns with the car (works upside down / in loops).
+- Bomb: now a Time Bomb. Dropped, it ticks 5 s (red ring shows its reach), then hits every car inside 7.5 m.
+- Falling off a bridge (e.g. Dam service bridge): the drone takes you as soon as you're clearly over the edge.
+- Rain removed from The Great Dam and Skyline Cranes.
+- Clockwork Tower: the pendulum's bob hangs below the deck (it stood up through the road); rod ends in an arch over the deck.
+- Beanstalk: sunflowers removed. Storm Coast: start-village houses removed; pale grey-violet storm sky; lightning from lap 1, bigger and more often.
+- Mars Colony: hole above the Lava tube mouth fixed (clean-up pass no longer cuts the ground; tunnel-mouth cut is an arch); robot-bridge verge no longer lies over the main road.
+- Gravel verges are never laid over another road (any height difference).
+
+Waiting on the user: Splash Falls rework, Volcano ramp/jump rework, Finale idea, Canyon Cable replacement, Deep Blue/Dam asset screenshots, Desert second road, rival roster (12 drivers).
+- Rivals: a roster of 12 drivers (Rival.ts ROSTER), five per race, the same five for a whole cup, a fresh mix after each single race. Each has a style (aggressive, drifter, defender, shortcut, top speed, precise, bully, erratic, saver, jumper, rookie, veteran) and home tracks where they're 2.5% quicker. Tracks can set `rivalPace` (Deep Blue 0.95).
+
+## Fourth round of playtest fixes (2026-11-25)
+- All tracks: no round floating dots, ever (`drift` draws streaks only). Rivals in a race are five different car models. Time bomb also blows on touch. No items while spinning. Shut shortcuts are left off the mini map. Colours unlock from kart wins (`scoreKart`). Skinned car models are posed to plain meshes (`bakeSkin`) or they vanish when baked.
+- Swinging barriers are off on Deep Blue, Hollow Manor and Ghost Galleon (and Dam, Mars, Clockwork already).
+- Cosmos Bay: hairpin climb through the town (55-60 s laps), no booms. Manor: rolling gallery 316 m long. Rival trim via `Car.setTrim`. Start gantry legs, loop supports and the crane frame stand clear of the road.
+- Deep Blue: straight start, tube gates stop you dead. Volcano: ramp camera, `glideSink` flight. Clockwork: bob sweeps across a fixed bridge. Desert: no wind, storm to the flag. Manor: no ghosts, rain from the start. Galleon: no town, woods instead.
+
+## Wonder Cup (2026-11-25): Salt Mirror, Crystal Cavern
+- Salt Mirror: deck 'mirror' is driven on but not drawn; the track's own sky shader is also what the water reflects. Wakes set each racer's `pace`/`slick`; rivals aim with `lineHint`.
+- Crystal Cavern: notes chain by colour; 5 opens the light bridge for 9 s (never taken from under a car). `Heart` branch opens on the last lap.
+- `TrackDef.intro` gives a track its own fly-in shots. `k.note`, `k.layers`, `k.light` are new kit calls.
+- Wonder Cup is four races: Geyser Basin (racer-driven vents via `Racer.launch`, the Giant on the last lap), Canopy Swing (plates A/B/C turn the bridge, walls and rope; `Racer.swingQ` scores a let-go), Crystal Cavern, Salt Mirror.
+
+## Fairness and lap pass (2026-11-25)
+- Rivals: stay inside the narrowest part of the road ahead, come back from an open edge, follow `lineHint` through bends (not inside tubes: it cost Deep Blue 10 s a lap).
+- Cranes: loads leave one side open and rivals use it; wider railed run-up to the glide; lift up for longer and rivals only set off for it when it will be up. Canopy: walls never rise in front of a committed car, slower smaller bell, Sun Stair longer (saves about 4 s). Galleon: tunnel S-bends (saves about 3 s), railed decks and quay. Crystal, Clockwork shortened; Storm, Manor, Cranes lengthened; Sky's first leap railed.
+- `__audit(id, n)` and `__cut(id, branch, n)` in devtools measure falls/hits and what a shortcut saves.
+
+## Playtest fixes (2026-11-26)
+- Dart: a spinning finned blade with a light streak. Race select: `app.wantId` (the track still loading) decides whether a preview loads.
+- Tubes: S reverses (Racer.stepTube), only rivals or the throttle creep forward. Deep Blue halls are open decks (no vault, ribs or strip lights), roads narrow to each collar; swimmers, ribs, rocks and columns keep clear of every tube.
+- Volcano: cave mouth is one rock arch (no piles), hillsides capped beside the road to the vent. Clockwork: floor is one calm stone disc; the far plane sits 12 m lower (they z-fought). Desert: no booms, sand-coloured storm. Manor: cellar is a lofted stone passage with gatehouses, `tunnelHill: false`. Galleon: `wade` (shallows after the cave are driveable, slower).
+
+## Playtest round and ten new races (2026-12-01)
+
+Rules from this round: new races lap in 60–90 s (never under 60); existing races stay 50–60 s (Volcano 60–65).
+
+- Everywhere: trees no longer stand on steep slopes, float, or sit inside rocks and buildings (`forest()` checks the ground under each one). Rails stop where another road meets them; anything placed on a shortcut road is cleared (low props and placed models too, hidden whole rather than cut); raised shortcut roads keep the hills back from their edges. Shortcut barrier arms are off unless a track asks (`booms: true`). The shield is a smooth energy bubble. The menu preview is a real, silent race with camera cuts. No rain under a bright sky (Cosmos Bay's random rain and Sky Islands' streaks are gone).
+- Coming Soon: Splash Falls, Storm Coast, Solar Crown, Geyser Basin (unchanged).
+- Per race: Cosmos Bay (no lighthouse, no houses at the start), Blossom Pass (pink petal ground), Bobsleigh (no huts), Deep Blue (no repeating rings, no hills through the tubes, smooth reversing in tubes), Dam (cleared shortcut ends), Skyline Cranes (no netting on the main road), Desert Run (no fuel stop, no palms), Beanstalk (open start, arms under the deck), Hollow Manor (no rain indoors, haunted trees, no crypt, wider fork, ramp rails), Galleon (signs at the forks).
+- Canopy Swing: a road that closes lets anyone on it finish; it shuts to everyone else at once; a fall on a shut road puts you level on the open one; walls are solid once visible.
+- Crystal Cavern: no note crystals on the road, the climb is a normal road, the light bridge stays open, new mushrooms. Salt Mirror: no huts or quarry blocks, salt-flat plants, smooth flamingos, more water.
+- New races (Wonder, Dream and Legend Cups, Supernova): Meteor Plateau (craters that stay), Shrink Lab (shrink and grow by route), Glacier Calving (the cliff road's shelf falls, waves on the beach), Sky Whale (breathing back, blowhole launch, banking), Hourglass (sand changes the roads, the turn), The Gallery (painted worlds with their own physics), Dragon's Hoard (shared noise meter, fire), Pocket Planet (curving world, moon jump), Event Horizon (slow time on the inner lanes), Three Ages (a different age every lap).
+
+## Rework (2026-12-01, later)
+
+- Deleted: Shrink Lab, Glacier Calving, Three Ages, Dragon's Hoard.
+- Meteor Plateau: new road (chicane, slab jumps over a chasm, a half-pipe round the crater, a loop, a corkscrew); meteors and craters kept.
+- Sky Whale: new sculpted whale (head, jaw, throat grooves, eye, flippers, dorsal fin, flukes, mottled bumpy skin with a rim of light) and a calf alongside: glide off the brow onto its back and ride it to the mother's tail.
+- Pocket Planet: track lifted 60 m (anything below -80 is rescued, which kept rescuing cars on the far loops); the outer planet shell is open over the track (it covered the canyon); bigger moons; longer lap; a narrow rail-less ridge; the moon jump always open; a car found below the road is put back on it.
+- Clockwork Tower: lamps no longer stand on the road where the shortcut meets it.
+
+## Four new races (2026-12-01, latest)
+
+- Deleted: Sky Whale.
+- Shattered Mirror (Dream Cup, `tracks/mirror.ts`): mirror shards in a dawn sky over a mirror lake that shows your car upside down. Banked shards, two short drop jumps (their size is kept while the layout is scaled), a standing mirror shard to ride along, a sliver deck that drifts across a gap (further each lap), and the Glass spine shortcut. Glowing cut edges on every piece of glass.
+- The Wave (Dream Cup, `tracks/wave.ts`): one 90 m wave breaking at sunset. Across the swell, through the barrel (a tube of water, light through its walls), up the shoulder, along the crest over the barrel, straight down the face. Closeout: whitewater chases along the tube behind you and tumbles you if it catches you (faster on the last lap). The wave is lofted from one profile and carved down under the road; the road is drawn as water (`deck: 'mirror'` hides the engine's deck).
+- Snakes and Ladders (Dream Cup, `tracks/snakes.ts`): a 100-square board floating in the clouds; the road across it is painted onto the board. Two ladders (steep climbs between wooden stiles) and two snakes whose bodies are the road: a chain of moving decks that ripple (harder on lap 2, a great hump on the last lap). The road line over each snake moves with the body, and invisible rails run along its flanks. The second snake passes over the first.
+- Lightning Bolt (Legend Cup, `tracks/bolt.ts`): a zigzag road of light inside a storm. Two forks are shortcuts that live, flicker, go out (dropping anyone on them back to the main bolt) and strike again, dying faster as the race goes on. Two breaks in the bolt: the road flickers ahead of each and you jump to the next strike.
+- Tested (3 laps, muted): Mirror 61.7–65.2 s, Wave 70.3–78.4 s, Snakes 69.8–73.0 s, Bolt 71.4–74.8 s; 0 falls for the test driver on all four, nothing on the road.
+
+## Full playthrough review (2026-12-01): to do
+
+The review is coming race by race. Nothing here is done yet.
+
+**All races**
+- Black patches on the road (big dark squares, not drift marks) show on every race. Find what draws them and remove them so the road is clean. Real drift marks can stay.
+- Remove the white starting lines (the grid lines the cars line up on at the start) on every race.
+- In-race exit button: show a pause icon instead of the X.
+- Mini map after the finish: keep it moving (your car and the rivals keep being tracked) for as long as it is on screen, until the results screen.
+
+**Cosmos Bay**
+- Remove every house along the road, everywhere on the track, not just the one in the screenshot.
+- Remove the castle (round stone tower by the water), everywhere it appears.
+
+**Rainforest Run**
+- Remove all palm trees.
+- Remove the small cardboard crates by the road.
+- Fix the rocks that poke out of the banks badly.
+- Remove grass clumps floating in the air.
+- Remove the small castle-like stone pillars.
+- Remove the small huts on stilts. Don't replace them with anything.
+
+**Blossom Pass**
+- Swap every green tree for the pink blossom trees already in the game.
+- Remove the houses (dark-roofed buildings).
+- Leave the blossom leaves alone for now.
+
+**Neon City**
+- Agreed 2026-12-02: replace them with lit-up flying taxis (glowing underlights, headlights, tail-light trails) flying in lines along glowing sky lanes between the towers; a few lanes dip low over the road. Scenery only: nothing to dodge, nothing on the road.
+
+**Deep Blue**
+- The ribbed rib-cage look outside the shortcut tubes must go: make them plain, smooth tubes. (Raised five times; fix it for good.)
+
+**Volcano Run**
+- Remove the rail lines on the climb up the volcano; the car drives the road freely.
+- Black road patches (covered by "All races").
+
+**Bobsleigh Peak**
+- Remove the small brown bushes (brown scrub clumps in the snow) from the whole race.
+- Remove the bare black trees borrowed from Volcano Run.
+- Remove the lone dark-blue post/tower with the red stripe by the road (seen once per lap).
+- The black-and-white sign board faces the wrong way; turn it to face the drivers.
+
+**Sky Islands**
+- Many props were added that weren't there before; strip them back. Remove:
+  - the cardboard crates;
+  - the small windmill / windmill house;
+  - the stone columns and arches and the blue brick dome (look borrowed from another race);
+  - the brown wooden post (with its wire) that stands in the road.
+
+**The Great Dam**
+- No changes; only the all-race road fix.
+
+**Skyline Cranes**
+- Props still cross the road where the shortcuts join (thin beams/lines across the road, two places). Clear them, then re-test.
+
+**Mars Colony**
+- Remove the cardboard crates.
+- Remove the science-lab dome you drive through (glass dome, tunnel of arches and the trees inside) completely, with its invisible wall. The road stays open desert there.
+
+**Clockwork Tower**
+- A prop still crosses the road where the shortcut joins (thin line across the road). Clear it.
+
+**All races (from the second batch)**
+- Bug: the place showed "0th/6" once and the item box didn't show what you picked up. Gone after a restart. Find the cause and fix it.
+- Shortcut joins: props still cross the road where shortcuts start and end on several races. Check every shortcut join on every race.
+
+**Desert Run**
+- No changes.
+
+**Beanstalk** (castle towers in the clouds)
+- Clear the props where the shortcut starts and ends.
+- The flat bright-green area after the long slope down looks bad and the car sinks into it in places. Fix it.
+
+**Hollow Manor**
+- Remove the black triangular building.
+- Inside the moving ring, the road part is too slow (about 80 when the ring is 160). Make it about three quarters of normal speed (about 120 at 160).
+
+**Ghost Galleon Bay**
+- Remove the crates (this race only, as with the others named).
+
+**Canopy Swing**
+- A prop sits on the road (seen before too). Remove it.
+- Just before a shortcut, the car goes through the side wall and falls. Make the wall solid.
+
+**Crystal Cavern**
+- A stalactite/rock still hangs into the road, and a crystal sticks into the road. Remove everything that crosses the road. (Asked before.)
+
+**Salt Mirror**
+- Some white structures look half-built. Check whether they're meant to look like that, and fix them if not.
+- At night a hard seam line runs down the sky, as if two skies meet. Remove it.
+
+**Meteor Plateau**
+- On the spiral, the cars look like they sink into the road. Fix it.
+- The big 360° loop can't be seen. Make it visible.
+
+**Race list changes**
+- Delete The Wave completely.
+- Move Hourglass to Coming Soon.
+- Delete Geyser Basin and Splash Falls everywhere, including Coming Soon.
+
+**Shattered Mirror**
+- Lighting is too bright; turn it down so the road reads.
+- The car wobbles on the side-wall ride and won't stay on it. Fix it.
+- Agreed 2026-12-02 surroundings: huge floating mirror shards around the track, each reflecting a different world (sunset, night sky, the race from another angle); a slow orbiting ring of glass dust; the empty giant mirror frame in the distance. All well clear of the road; overall light darker.
+
+**Snakes and Ladders**
+- Much better-looking snakes (they look poor now).
+- On several ramps the car goes into or under the board. Fix it.
+- Agreed 2026-12-02 tokens: four big tokens (blue, red, yellow, green) on the flat board road only; every few seconds one hops forward a few squares, in order blue, red, yellow, green; a hop arrow shows before it lands; hitting one spins you out.
+- Agreed 2026-12-02 snake tails: each lap every snake tail lands on a different square (some nearer the finish, some further back). The tail square glows before you ride the snake. Same landing for every car on that lap.
+
+**Lightning Bolt**
+- The cars are badly placed on the start grid (same on Pocket Planet). Fix both.
+- A disappearing shortcut must let a car that's already on it finish it. Close the entry first; only remove it once nobody is on it.
+- Agreed 2026-12-02 mechanic: storm strikes hit the road ahead after a warning flash. A strike either opens a new bolt branch for a few seconds (shortcut) or breaks a section into a gap with a boost left to jump it. Strike spots change every lap. A car hit by a strike gets a speed burst, not a crash.
+
+**After all fixes**
+- Re-run every race to check the road fix and the cleared shortcuts.
+
+**Event Horizon**
+- The black hole looks like a sun. Make it read as a black hole: a dark centre, a thin bright ring and bent light around it.
+- Remove the anchor posts and cables under both sides of the road. Same road in the same place, just floating.
+- On the shortcut a car with 157 top speed can't pass about 103. Find out whether that's a cap or a bug; if a bug, fix it.
+
+**Pocket Planet**
+- Remove the two moons in the sky.
+- In places the car can drive under the road, or through mountains and cliffs, because road and ground don't meet. Close every such gap.
+- The shortcut can't be finished: every car on it is taken back by the recovery drone. Fix it so it works.
+- Start grid placement (with Lightning Bolt, above).
+
+**The Gallery: rebuild as "paintings inside paintings" (chosen 2026-12-02; possibly the final race)**
+- Lap 1: start in Gallery 1; at the fork pick one of three paintings (easy/long, moderate, hard/short). The pen-drawn black-and-white world and the current blue painting are two of them; the third is to choose (the green-and-yellow-tree one goes). Each painting is sealed: no view of the others.
+- Leaving a painting: burst out through its frame, the camera pulls back and Gallery 1 turns out to be a painting hanging in a bigger, stranger Gallery 2. Land there.
+- Lap 2: Gallery 2 (tilted walls, building-sized frames, chessboard floor) with three different paintings to choose from.
+- Lap 3: pull back again into the endless white space where the giant pen draws everything, including the earlier galleries. The finish line is the pen's signature in the corner of the canvas.
+- Never the same road twice. Rivals pick paintings by their style. Laps stay 60–90 s.
+- Agreed 2026-12-02 layout: Lap 1 Gallery 1, classic museum (marble, gold frames, warm light): easy = current blue painting, moderate = pen-drawn black-and-white road, hard = ink wash (black brush-stroke road, red sun, no walls). Lap 2 Gallery 2, twisted gallery: easy = stained-glass cathedral (coloured glass in light beams), moderate = starry-night swirl (road curls along brush strokes), hard = pop art (bold colours, comic panels, sharp turns). Lap 3: the pen white canvas, one shared final run as the pen draws the road, finish at its signature. Zoom-outs are about 2 s camera pull-backs while you keep driving.
+**Review done** (Storm Coast is Coming Soon).
+
+### Progress (2026-12-02)
+Done and checked in the game (autopilot races finish with no falls unless noted):
+- Race list: The Wave, Geyser Basin and Splash Falls deleted (files moved out of the project); Hourglass on the Coming Soon shelf; Dream Cup is now Shattered Mirror and Snakes and Ladders.
+- Every race: square tarmac patches and the grid boxes removed; pause icon replaces the X (opens the pause menu); mini map live after the finish; "0th/6" fixed (exiting or restarting while rivals were still loading left a stale player out of the race list); shortcut joins cleaned (side road's slab edge no longer laid over the main road; road clean-up now checks thin slivers along their edges).
+- Cosmos Bay houses and fort tower; Rainforest palms, crates, stilt huts, ruined columns (grass and small props now sit on the drawn ground; mossy rocks kept off the river banks); Blossom pines now cherry, houses gone; Deep Blue wreck ribs and glass seam rings gone; Volcano rails gone (the climb is a free-steering haul); Bobsleigh bare black trees gone; Sky Islands crates, windmills, ruins and dome, mooring posts; Mars crates, road dome, its wall, airlocks and hoops (open desert road there); Hollow Manor boathouse (the black triangular roof); Ghost Galleon crates; Crystal Cavern crystals and stalactites kept clear of the road along their whole length.
+- Canopy Swing: a main road's wall now holds a car that already counts as on a side road at a fork.
+- Salt Mirror: night-sky seam removed. Meteor Plateau: the loop's hoop is drawn. Event Horizon: anchor posts gone; black hole has a dark shadow, a thin photon ring and a cooler orange disc. The inner lanes' speed limit (about 103) is the race's slow-time mechanic, not a bug.
+- Pocket Planet: moons gone; the canyon shortcut is now a bridge arching over the canyon (the long jump could never land). Grid slots now sit on the road surface (Bolt, Planet and all).
+- Lightning Bolt: a car on a fork that goes out gets to finish it; storm strikes (warning leader, then either a short-lived Strike branch or a broken road with a launch strip; a car under a strike gets a speed burst).
+- Shattered Mirror: lighting down; wall ride steadier (car sits on the panel, a brief steer away no longer drops you); other-world shards (sunset, night, one real mirror), glass-dust ring, the giant empty frame.
+- Snakes and Ladders: road never dips under the board (it went 1.75 m under at the ramp feet); glossy snakes with slit-pupil eyes, brows, nostrils, new skin; four hopping tokens with warning ring and arrow; the moved tail (from lap 2 a second snake lands further on, its square glowing).
+- Neon City: lit flying taxis in glowing sky lanes, some dipping low over the road.
+
+Still to do:
+- (done) The Gallery rebuilt as paintings inside paintings: three nested ways (hard inside, moderate the main road, easy round the outside) sealed by painted walls; lap 1 Gallery One (Blue Painting, pen drawing, ink wash), lap 2 Gallery Two (stained glass, starry swirl, pop art), last lap the pen's canvas (pencil road drawn ahead of the leader, side paintings painted over, signature at the line). Pull-back frame at each new lap. Laps about 58-67 s (easy about 80 s). Rivals now honour their first choice where two ways leave the same fork.
+- Need the user's pointer: Bobsleigh brown bushes, the blue post with the red stripe and the backwards sign (not found in my views); Hollow Manor "moving ring" (the rolling hall measures full speed inside); Canopy Swing prop on the road; Salt Mirror half-built white structures; Meteor spiral sinking.

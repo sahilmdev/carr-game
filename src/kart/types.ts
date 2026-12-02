@@ -7,8 +7,9 @@ import type { TerrainStyle } from './art/terrain'
 import type { WaterStyle, Water } from './art/water'
 import type { RoadControl } from './Build'
 
-export type Deck = 'asphalt' | 'dirt' | 'wood' | 'ice' | 'steel' | 'glass'
-export const DECKS: Deck[] = ['asphalt', 'dirt', 'wood', 'ice', 'steel', 'glass']
+export type Deck = 'asphalt' | 'dirt' | 'wood' | 'ice' | 'steel' | 'glass' | 'mirror'
+/** ('mirror' is driven on but not drawn: the track draws its own sheet of water there) */
+export const DECKS: Deck[] = ['asphalt', 'dirt', 'wood', 'ice', 'steel', 'glass', 'mirror']
 
 export interface PointOpts {
   /** Road width here (m). */
@@ -33,6 +34,8 @@ export interface PointOpts {
   tunnel?: boolean
   /** On rails from here to the next locked point: no steering, you only lean into the bends. */
   lock?: boolean
+  /** A steep climb from here to the next lift point: hauled up at a steady pace, but you steer freely. */
+  haul?: boolean
   /** A half-pipe: both edges curve up into walls of this radius (m). */
   pipe?: number
   /** Inside a big round tube of this radius (m): drive anywhere round its inside, walls and ceiling too. */
@@ -95,6 +98,8 @@ export interface LookDef {
 }
 
 export interface RoadStyle {
+  /** Draw no road inside big tubes: the tube's own floor is the road. */
+  hideInTube?: boolean
   /** 'circuit' has kerbs on the bends; 'highway' a centre dash; 'plain' neither. */
   lines?: 'circuit' | 'highway' | 'plain'
   kerb?: boolean
@@ -112,15 +117,32 @@ export interface RoadStyle {
   /** Colour of a steel-plate deck (sRGB hex), and how metallic it is (0–1). */
   steel?: number
   steelMetal?: number
+  /** Brightness of wooden decks (1 = as painted); lower it under strong moonlight. */
+  wood?: number
 }
+
+/**
+ * What kind of land a track is. Trees, grass and shrubs are checked against
+ * it (art/foliage.ts BIOME_RULES): a volcano or a canyon gets no green trees,
+ * a sea floor or a star gets no plants at all.
+ */
+export type Biome = 'temperate' | 'coastal' | 'tropical' | 'snow' | 'arid' | 'volcanic' | 'urban' | 'underwater' | 'space' | 'indoor' | 'fantasy' | 'haunted'
 
 export interface TrackDef {
   id: string
   name: string
+  /** The land the track runs through; decides which plants may grow. */
+  biome: Biome
+  /** The shared roadside scenery layer (art/roadside.ts): off, thinner or fenced in. */
+  roadside?: import('./art/roadside').RoadsideOpts
   /** Ambient sound area (from Sfx). */
   ambience: string
   /** Weather that may roll in for a race (one is picked now and then): rain, fog or snow. */
   weather?: ('rain' | 'fog' | 'snow')[]
+  /** How hard the rivals go on this track against their usual pace (1 = normal). */
+  rivalPace?: number
+  /** The fly-in before the race: each shot glides from `a` to `b` looking from `la` to `lb`. The last shot, round the grid, is added. */
+  intro?: { a: [number, number, number]; b: [number, number, number]; la: [number, number, number]; lb: [number, number, number] }[]
   /** Banners for what changes: on lap 2, and on the last lap. */
   news?: [string, string]
   points: TrackPoint[]
@@ -131,6 +153,10 @@ export interface TrackDef {
   bank?: number
   /** How wide the slope is where the road meets the ground (m). */
   shoulder?: number
+  /** Raise the ground into a hill over every tunnel (default on; off where the tunnel is its own building). */
+  tunnelHill?: boolean
+  /** Shallow water here: cars drive through it, slower, instead of being lifted out. */
+  wade?(x: number, z: number): boolean
   look: LookDef
   /** The track's colour in menus and signs. */
   accent: number
@@ -149,6 +175,8 @@ export interface TrackDef {
   deck?: Deck
   /** Pull towards the ground in m/s² (default 26; less for long, floaty jumps). */
   gravity?: number
+  /** Fastest a glider sinks here (m/s, default 13): more for a shorter flight. */
+  glideSink?: number
   /** Highest a car may fly above the road line under it (a tube's roof). */
   airCeiling?: number
   /** Full vertical loops on the main road: entered at the sample nearest (x, z), radius r, drifting `side` metres sideways by the exit. */
@@ -159,6 +187,8 @@ export interface TrackDef {
   driftChain?: number
   /** Natural ground height before the road is carved in. */
   ground(x: number, z: number): number
+  /** The lowest the road may run at this point (null: no limit), e.g. a board it is painted on. */
+  roadFloor?: (x: number, z: number) => number | null
   terrain?: TerrainStyle
   /** Don't draw ground lower than this. */
   groundBelow?: number
@@ -187,6 +217,12 @@ export interface BuildKit {
   sfx(name: 'thunder' | 'boom' | 'eruption' | 'rockImpact' | 'rockfall' | 'whumpf' | 'gust', volume: number): void
   /** A looping sound held at a level 0–1 (0 = off), e.g. by how close something is. Silent outside a race. */
   loop(name: 'tornado' | 'train' | 'water' | 'rumble', level: number): void
+  /** A bell-like note through the music (a MIDI number), 0–1 loud. */
+  note(midi: number, volume: number): void
+  /** How many extra layers the music plays (0–5). */
+  layers(n: number): void
+  /** Scale the track's own light (1 = as set in its look). */
+  light(sun: number, hemi: number, env: number): void
   /** A banner across the screen: what changes on the track this lap. */
   announce(text: string): void
 }
@@ -201,5 +237,5 @@ export interface FrameInfo {
   /** Racer positions, player first. */
   player: THREE.Vector3
   /** Every racer, player first: where it is on the main loop, the road it's on, and how many drifts it has finished in all. */
-  racers: { s: number; path: Circuit; drifts: number; isPlayer: boolean }[]
+  racers: { s: number; path: Circuit; drifts: number; isPlayer: boolean; racer: import('./Racer').Racer }[]
 }

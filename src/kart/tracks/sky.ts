@@ -110,6 +110,8 @@ function ruins(k: BuildKit, list: { x: number; z: number; a: number }[]): void {
     const y = w.terrainAt(r.x, r.z)
     for (let q = 0; q < 5; q++) {
       const x = r.x + Math.cos(r.a) * q * 8, z = r.z + Math.sin(r.a) * q * 8, h = w.terrainAt(x, z)
+      // a colonnade running towards the road stops short of it
+      if (d.roadGap(x, z) < 2.5) continue
       const t = c[q % 3]!, tall = q === 3 ? 4 : 12
       m.add(new THREE.CylinderGeometry(0.9, 1, tall, 14), trs(x, h + tall / 2, z), t)
       m.box(2.6, 0.9, 2.6, x, h + 0.2, z, t)
@@ -158,12 +160,12 @@ const POINTS: TrackPoint[] = [
   // 0: the start island, heading east
   [-20, 60, 10],
   [110, 60, 4, { pad: 0 }],
-  [220, 61, -14, { items: true }],
+  [220, 61, -14, { items: true, rail: 'LR' }],
   // 3: the first leap, over open air to the next island
-  [282, 64, -44],
+  [282, 64, -44, { rail: 'LR' }],
   [326, 70, -92, { gap: true }],
-  [366, 58, -136],
-  [440, 60, -210],
+  [366, 58, -136, { w: 26 }],
+  [440, 60, -210, { w: 22 }],
   [500, 62, -300, { items: true }],
   // 8: up the glass highway to the high island
   [520, 68, -380, G],
@@ -202,6 +204,8 @@ const POINTS: TrackPoint[] = [
 
 export const sky: TrackDef = {
   id: 'sky',
+  biome: 'fantasy',
+  roadside: { skip: true },
   name: 'Sky Islands',
   news: ['CROSSWIND', 'GALE - ROCKS ON THE HIGHWAY'],
   weather: ['fog'],
@@ -286,8 +290,8 @@ export const sky: TrackDef = {
     d.prop('bk:island_tree_01', d.spots(22, 10, 60, { clear: 11, test: land }).map((s) => trs(s.x, s.y - 0.2, s.z, d.rand() * 6, 1.5 + d.rand() * 0.8)), 0.2)
     d.prop('bk:island_tree_02', d.spots(22, 10, 60, { clear: 11, test: land }).map((s) => trs(s.x, s.y - 0.2, s.z, d.rand() * 6, 1.7 + d.rand() * 0.8)), 0.2)
     d.prop('shrub_04', d.spots(70, 2, 40, { clear: 2, test: land }).map((s) => trs(s.x, s.y, s.z, d.rand() * 6, 1.2 + d.rand())))
-    crates(d, d.spots(10, 2, 7, { from: 0.02, to: 0.15, clear: 1.5 }), 0xc8a878)
-    ruins(k, [{ x: 240, z: 40, a: 0.3 }, { x: 480, z: -250, a: 1.2 }, { x: 200, z: -850, a: 0.7 }, { x: -520, z: -280, a: 2 }, { x: -380, z: -10, a: 1.5 }, { x: 60, z: 70, a: 2.8 }, { x: -300, z: -680, a: 0.4 }])
+    // (no crates, stone columns, arches or domes here: taken out on request)
+    void ruins
     falls(k, [[690, 92, -600, 1.5], [100, 118, -915, 0], [-645, 62, -330, 1.57], [200, 56, 118, 2.9], [-420, 56, 215, 0.4], [600, 62, -150, 1.57]])
 
     // the glass highway: hung from a steel spine with cables to towers
@@ -353,7 +357,8 @@ export const sky: TrackDef = {
     // windmills on the hills
     const mills: THREE.Object3D[] = []
     const millTower = new Mesher()
-    for (const [x, z] of [[60, 66], [420, -220], [-250, -700], [-350, 40], [250, -830]] as const) {
+    // (no windmills: taken out on request)
+    for (const [x, z] of [] as [number, number][]) {
       const y = w.terrainAt(x, z)
       millTower.add(new THREE.CylinderGeometry(3, 4.6, 16, 10), trs(x, y + 8, z), 0xd4ccba)
       millTower.add(new THREE.ConeGeometry(3.6, 4, 10), trs(x, y + 18, z), 0x6a3a2a)
@@ -435,7 +440,7 @@ export const sky: TrackDef = {
       const blow = gust * (Math.sin(f.time * 0.5) * 0.5 + Math.sin(f.time * 1.3) * 0.5) * 4.5
       w.wind.x = blow
       w.wind.z = blow * 0.6
-      streaks.visible = gust > 0
+      streaks.visible = false // (the gust lines read as rain under a clear sky)
       drifters(f.totalLaps > 1 && f.lap >= f.totalLaps, f.time)
       shipMove(f.lap, f.dt)
       pm.opacity = 0.2 + gust * 0.3
@@ -459,9 +464,9 @@ function mooredAirship(k: BuildKit, deck: import('../Circuit').Circuit): (lap: n
   root.add(ship)
   const len = Math.hypot(land.x - lip.x, land.z - lip.z) + 18
   const top = movingDeck(k, deck.widths[g.i0 - 1]!, len, 0x7a5a3a, 0xe8c070, 0.8)
-  // mooring lines down to posts on the islands either side
+  // (no mooring posts and lines: a post stood in the road)
   const m = new Mesher()
-  for (const end of [deck.samples[2]!, deck.samples[deck.count - 3]!]) {
+  for (const end of [] as THREE.Vector3[]) {
     const g = w.terrainAt(end.x, end.z)
     if (g < 0) continue
     for (const s of [-1, 1]) {

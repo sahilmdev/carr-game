@@ -5,13 +5,25 @@ import { lumpy, rng, trs } from '../game/biomes/kit'
 import type { AssetLoader } from '../game/AssetLoader'
 import type { Circuit } from './Circuit'
 import type { World } from './World'
+import { allowedTree } from './art/foliage'
 
 const BASE = import.meta.env.BASE_URL
+
+/** Scanned props that are living green plants, checked against the biome. */
+const GREEN_PROPS = /island_tree|shrub|fern|calathea|celandine|searsia|rooibos|bush/
+
+/** Whether a living plant of this kind belongs in this biome. */
+function allowedPlant(biome: import('./types').Biome, kind: 'oak' | 'palm'): boolean {
+  return allowedTree(biome, kind) === kind
+}
 const loading = new Map<string, Promise<void>>()
 
 /** Placing things round a track. Everything solid here also blocks cars. */
 export class Dresser {
   readonly rand: () => number
+  /** The track's land, for the plant check (set by the builder). */
+  biome: import('./types').Biome = 'temperate'
+  trackId = ''
   private readonly waits: Promise<unknown>[] = []
 
   constructor(readonly root: THREE.Group, readonly circuit: Circuit, readonly world: World, readonly assets: AssetLoader, seed: number) {
@@ -35,12 +47,14 @@ export class Dresser {
     const from = opts.from ?? 0, to = opts.to ?? 1, clear = opts.clear ?? 3
     for (let k = 0; k < count * 12 && out.length < count; k++) {
       const i = Math.floor((from + this.rand() * (to - from)) * c.count) % c.count
+      // never beside a tunnel or tube: the ground there is the hill over it
+      if (c.tunnel[i] || c.tube[i]) continue
       const p = c.samples[i]!, r = c.rights[i]!
       const side = opts.side ?? (this.rand() < 0.5 ? -1 : 1)
       const off = side * (c.widths[i]! / 2 + min + this.rand() * (max - min))
       const x = p.x + r.x * off, z = p.z + r.z * off
       if (this.roadGap(x, z) < clear || this.world.blocked(x, z, 2)) continue
-      const y = this.world.terrainAt(x, z)
+      const y = this.world.terrainLow(x, z)
       if (y < this.world.sea + 0.5) continue
       if (opts.test && !opts.test(x, z, y)) continue
       out.push(new THREE.Vector3(x, y, z))
@@ -61,6 +75,7 @@ export class Dresser {
 
   /** Trees at these spots, each with a solid trunk. */
   trees(kind: TreeKind, spots: THREE.Vector3[], scale: [number, number], trunk = 0.8, tint?: (m: THREE.MeshStandardMaterial) => THREE.Material): void {
+    if (!allowedPlant(this.biome, kind === 'palm' ? 'palm' : 'oak')) { console.warn(`[biome] ${this.trackId}: no ${kind} trees in ${this.biome}`); return }
     const variants = treePool(kind).userData['variants'] as THREE.Group[]
     const per = variants.map(() => [] as THREE.Matrix4[])
     for (const s of spots) {
@@ -84,6 +99,7 @@ export class Dresser {
 
   /** Full-crowned trees built from soft lumps: blossom, dense canopy. */
   crowns(spots: THREE.Vector3[], scale: [number, number], trunk: number, leaves: number[], trunkR = 0.5, near = true): void {
+    if (!allowedPlant(this.biome, 'oak')) { console.warn(`[biome] ${this.trackId}: no leafy crowns in ${this.biome}`); return }
     const trunks: THREE.Matrix4[] = [], lumps: THREE.Matrix4[] = [], cols: THREE.Color[] = []
     for (const s of spots) {
       const sc = scale[0] + this.rand() * (scale[1] - scale[0])
@@ -107,6 +123,11 @@ export class Dresser {
    */
   prop(name: PropName, mats: THREE.Matrix4[], solid = 0, tint?: THREE.Color, range = 260): void {
     if (!mats.length) return
+    if (GREEN_PROPS.test(name) && !allowedPlant(this.biome, 'oak')) {
+      // leafy plants: dried out where green can't grow, gone where nothing grows
+      if (this.biome === 'arid' || this.biome === 'volcanic') tint = this.biome === 'arid' ? new THREE.Color(0.95, 0.8, 0.55) : new THREE.Color(0.45, 0.38, 0.34)
+      else { console.warn(`[biome] ${this.trackId}: no ${name} in ${this.biome}`); return }
+    }
     if (solid > 0) for (const m of mats) {
       const e = m.elements
       this.world.addPost(e[12]!, e[14]!, solid * Math.hypot(e[0]!, e[1]!, e[2]!))

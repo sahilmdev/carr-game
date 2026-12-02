@@ -24,6 +24,8 @@ export class Circuit {
   readonly tunnel: boolean[] = []
   /** On rails: no steering, only leaning. */
   readonly lock: boolean[] = []
+  /** A steep climb you are hauled up at a steady pace, steering freely (no rails). */
+  readonly haul: boolean[] = []
   /** Half-pipe wall radius here (0: a flat road). */
   readonly pipe: number[] = []
   /** Radius of the round tube the road runs through here (0: not in one): drive anywhere round it. */
@@ -84,12 +86,16 @@ export class Circuit {
       const k = f - Math.floor(f)
       const wa = a[3]?.w ?? def.width, wb = b[3]?.w ?? def.width
       this.widths.push(wa + (wb - wa) * k)
-      const o = k < 0.5 ? a[3] : b[3]
+      // between a hall and a tube the hall's deck and rails run right up to the
+      // tube's mouth: no open lip to drive off
+      const mouth = !!def.road?.hideInTube && !a[3]?.tube !== !b[3]?.tube
+      const o = mouth ? (a[3]?.tube ? b[3] : a[3]) : k < 0.5 ? a[3] : b[3]
       this.gap.push(!!o?.gap)
       this.glide.push(!!o?.glide)
       this.raised.push(!!o?.raised || !!o?.gap || !!o?.tunnel)
       this.tunnel.push(!!o?.tunnel)
       this.lock.push(!!a[3]?.lock && !!b[3]?.lock)
+      this.haul.push(!!a[3]?.haul && !!b[3]?.haul)
       const pa = a[3]?.pipe ?? 0, pb = b[3]?.pipe ?? 0
       this.pipe.push(pa + (pb - pa) * k)
       // a tube only between two tube points
@@ -102,7 +108,7 @@ export class Circuit {
       if (rb === undefined && ra !== undefined) rb = whole(ra) ? ra : 0
       this.roll.push((ra ?? 0) + ((rb ?? 0) - (ra ?? 0)) * k)
       this.deck.push(DECKS.indexOf(o?.deck ?? def.deck ?? 'asphalt'))
-      const rail = (k < 0.5 ? a[3]?.rail : b[3]?.rail) ?? def.rail ?? ''
+      const rail = (mouth ? o?.rail : k < 0.5 ? a[3]?.rail : b[3]?.rail) ?? def.rail ?? ''
       this.railL.push(rail.includes('L'))
       this.railR.push(rail.includes('R'))
     }
@@ -144,11 +150,22 @@ export class Circuit {
       return best
     }
     for (const pt of pts) {
+      // a branch's ends are the main road's own points: their strips and crystals belong to it
+      if (!closed && (pt === pts[0] || pt === pts[pts.length - 1])) continue
       if (pt[3]?.items) this.items.push(nearest(pt))
       if (pt[3]?.pad === undefined || pt[3].pad === false) continue
       const lat = pt[3].pad === true ? 0 : pt[3].pad
       const best = nearest(pt)
       for (let k = 0; k < 9; k++) { this.pad[at(best + k)] = true; this.padLat[at(best + k)] = lat }
+    }
+    // never below a floor the track sets (a board the road is painted on): the
+    // curve overshoots at the foot of a steep ramp, and the banked edge drops too
+    if (def.roadFloor) for (let i = 0; i < n; i++) {
+      if (this.gap[i]) continue
+      const p = this.samples[i]!, f = def.roadFloor(p.x, p.z)
+      if (f === null) continue
+      const need = f + (this.widths[i]! / 2) * Math.abs(Math.tan(this.banks[i]!))
+      if (p.y < need) p.y = need
     }
     // nobody lifts for a jump: slowing down means falling short
     for (let i = 0; i < n; i++) if (this.gap[i]) for (let k = -70; k <= 8; k++) this.safe[at(i + k)] = 90
@@ -366,7 +383,10 @@ export class Circuit {
     const i = (n - 8 - Math.floor(slot / 2) * 4 - (slot % 2) * 2 + n) % n
     const p = this.samples[i]!, r = this.rights[i]!, t = this.tangents[i]!
     const side = slot % 2 ? 1 : -1
-    const pos = p.clone().addScaledVector(r, side * 3.2)
+    // on the road's own surface (bank, camber, twist), and never nearer its edge than 2.6 m
+    const lat = side * Math.min(3.2, Math.max(0, this.widths[i]! / 2 - 2.6))
+    const pos = this.at(i, lat, 0, new THREE.Vector3())
+    void p; void r
     return { pos, yaw: Math.atan2(-t.x, -t.z), i }
   }
 }

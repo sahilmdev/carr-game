@@ -104,6 +104,8 @@ const POINTS: TrackPoint[] = [
 
 export const jungle: TrackDef = {
   id: 'jungle',
+  biome: 'tropical',
+  roadside: { skip: true },
   name: 'Rainforest Run',
   news: ['THE RAIN STARTS - WATCH THE TEMPLE TRAP', 'THE RIVER IS UP'],
   ambience: 'jungle',
@@ -187,7 +189,6 @@ export const jungle: TrackDef = {
     forest(k, 'rainforest', d.spots(260, 12, 90, { clear: 9, test: dry }), { scale: [0.75, 1.25], tints: [0xe8f0d0, 0xc8e0b0, 0xf0f4c8] })
     forest(k, 'rainforest', d.spots(240, 90, 320, { clear: 40, test: dry }), { scale: [0.9, 1.4], solid: 0, tints: [0xe0ecc8, 0xc4dcac] })
     forest(k, 'oak', d.spots(150, 3, 16, { clear: 3.5, test: dry }), { scale: [0.5, 0.8], tints: [0xa8d088, 0x90c078, 0xbcdc90] })
-    d.trees('palm', d.spots(80, 3, 34, { clear: 4, test: (_x, _z, y) => y > SEA + 2 }), [0.9, 1.5], 0.7)
     grass(k, { density: 3, reach: 18, height: [0.7, 1.5], colors: [0x5f9a48, 0x4f8a3e, 0x74aa50, 0x3f7a38], test: (_x, _z, y) => y > SEA + 1 })
     d.prop('fern_02', d.spots(160, 1, 18, { clear: 0.8, test: dry }).map((s) => trs(s.x, s.y, s.z, d.rand() * 6, 1.8 + d.rand() * 2.4)))
     d.prop('calathea_orbifolia_01', d.spots(50, 1, 14, { clear: 0.8, test: dry }).map((s) => trs(s.x, s.y, s.z, d.rand() * 6, 2.4 + d.rand() * 2)))
@@ -195,17 +196,16 @@ export const jungle: TrackDef = {
       const e = 3, gx = w.terrainAt(x + e, z) - w.terrainAt(x - e, z), gz = w.terrainAt(x, z + e) - w.terrainAt(x, z - e)
       return Math.hypot(gx, gz) / (2 * e) < 0.35 && y > SEA + 1
     }
-    d.prop('rock_moss_set_01', d.spots(34, 7, 44, { clear: 7, test: flat }).map((s) => trs(s.x, s.y - 0.3, s.z, d.rand() * 6, 1.6 + d.rand() * 2)), 1.2)
+    // (well back from the river: on its banks they stuck out of the slope)
+    d.prop('rock_moss_set_01', d.spots(34, 7, 44, { clear: 7, test: (x, z, y) => flat(x, z, y) && dry(x, z, y) }).map((s) => trs(s.x, s.y - 0.3, s.z, d.rand() * 6, 1.6 + d.rand() * 2)), 1.2)
     d.prop('root_cluster_01', d.spots(10, 6, 20, { clear: 6, test: flat }).map((s) => trs(s.x, s.y, s.z, d.rand() * 6, 1.4 + d.rand())), 0.9)
     d.prop('tree_stump_01', d.spots(20, 4, 12, { clear: 4, test: flat }).map((s) => trs(s.x, s.y, s.z, d.rand() * 6, 2)), 0.8)
-    crates(d, d.spots(10, 2, 7, { from: 0.0, to: 0.12, clear: 1.5 }), 0xc0a070)
 
-    village(k)
+    // (no stilt huts, palms, crates or ruined columns here: taken out on request)
     ropeBridge(k)
     const fall = falls(k)
     canopy(k)
     const trap = temple(k, tunnel)
-    ruins(k, d.spots(18, 3, 11, { from: 0.86, to: 0.97, clear: 3 }))
     giantTree(k, -40, -70)
 
     // rain, mud and the river: what changes each lap

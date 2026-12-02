@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { canvasTexture, fbm2, lumpy, ridged2, smooth, trs } from '../../game/biomes/kit'
 import { GLSL_NOISE, atmos } from '../art/atmos'
-import { Mesher, crowd, place, surface } from '../art/arch'
+import { Mesher, place, surface } from '../art/arch'
 import { forest } from '../art/foliage'
 import { mountainRing } from '../art/terrain'
 import type { Solid } from '../World'
@@ -42,8 +42,8 @@ const POINTS: TrackPoint[] = [
   // 10: the bobsleigh run: an ice chute, walls both sides, banked bends
   [440, 155, -150],
   [500, 148, -60],
-  [480, 140, 40, { bank: 6 }],
-  [400, 132, 100], // 13: the forest trail leaves here (the rail opens where it splits)
+  [480, 140, 40, { bank: 6 }], // 12: the forest trail leaves here (the rail opens where it splits)
+  [400, 132, 100],
   [310, 124, 150, { pad: 0 }],
   [260, 116, 240, { bank: 6 }],
   [320, 108, 330],
@@ -71,9 +71,14 @@ const BRANCHES = [
     // the forest trail: packed snow between the firs, a creek to jump. Shorter, slower going.
     // it comes back in alongside the main road, heading the same way (it used
     // to meet it nearly head-on and leave you facing backwards)
-    name: 'Forest trail', from: 13, to: 18, odds: 0.4,
+    // It leaves on the left-hander before the old turn-off: the chute bends
+    // left and the trail carries straight on into the trees, so you can see
+    // it coming (it used to leave at a right angle through a notch in the wall)
+    name: 'Forest trail', from: 12, to: 18, odds: 0.4,
     points: [
-      [418, 126, 172, { deck: 'dirt', rail: '', w: 15 }],
+      [470, 142, 94, { deck: 'dirt', rail: '', w: 16 }],
+      [459, 134, 140, { deck: 'dirt', rail: '', w: 16 }],
+      [447, 127, 184, { deck: 'dirt', rail: '', w: 16 }],
       [436, 120, 222, { deck: 'dirt', rail: '', w: 15 }],
       [442, 121, 246, { deck: 'dirt', rail: '', w: 15, gap: true }],
       [448, 113, 272, { deck: 'dirt', rail: '', w: 15 }],
@@ -122,6 +127,7 @@ function terrain(x: number, z: number): number {
 
 export const bobsleigh: TrackDef = {
   id: 'bobsleigh',
+  biome: 'snow',
   name: 'Bobsleigh Peak',
   news: ['SNOWBALLS IN THE CHUTE', 'BLIZZARD - THE ICE IS CRACKING'],
   weather: ['snow'],
@@ -140,11 +146,11 @@ export const bobsleigh: TrackDef = {
   rails: 'none',
   piers: 'none',
   road: { lines: 'plain', kerb: false, grime: 0xdfe8f0, edgeLine: 0x2f6fd0 },
-  terrain: { layers: ['snow_02', 'snow_02', 'rock_pitted_mossy', 'snow_02'], tile: [16, 40, 24, 9], tints: [0xf4f8ff, 0xe8f0fa, 0x8e9aa8, 0xfaf8f4], roughness: 0.72 },
+  terrain: { layers: ['snow_02', 'snow_02', 'rock_pitted_mossy', 'snow_02'], tile: [16, 40, 24, 9], tints: [0xdfe8f6, 0xd0dcee, 0x7e8a98, 0xe6e8ee], roughness: 0.8 },
   look: {
     tod: 'morning', fog: [0.78, 0.86, 0.96], fogDensity: 0.0007, fogBase: 60, fogFall: 0.005, sunGlow: 0.9,
     // snow reads clean white, not grey: more exposure and sky light, a neutral grade
-    exposure: 1.1, sun: 1.2, hemi: 1.3, bloom: 0.2, shafts: 0.2, grade: [1.02, 1.06, 0.01, 0.012, 0.016, 1.06, 1.06, 1.07, 0.22],
+    exposure: 0.86, sun: 1.25, hemi: 0.85, bloom: 0.16, shafts: 0.2, grade: [1.04, 1.1, 0.004, 0.008, 0.016, 1.03, 1.04, 1.07, 0.24],
   },
   points: POINTS,
   branches: BRANCHES,
@@ -194,9 +200,10 @@ export const bobsleigh: TrackDef = {
     village(k)
     skiJump(k)
     rackRailway(k)
-    lakeside(k)
+    // (no fishing huts: the little red houses on the lake are gone)
     const cabins = gondola(k)
     creekSign(k, trail)
+    trailGate(k, trail)
 
     drift(k, 480, 0xffffff, 0.3, 4.4)
     mist(k, d.spots(16, 40, 220, { clear: 30 }).map((s) => s.setY(s.y + 10)), [100, 180], 0xf4f8ff, 0.14)
@@ -323,77 +330,31 @@ function channel(k: BuildKit): void {
   root.add(m)
 }
 
-/** A timber chalet with a deep snow-loaded roof and glowing windows. */
-function chalet(wood: Mesher, snow: Mesher, lit: Mesher, x: number, y: number, z: number, yaw: number, W: number, D: number, floors: number): void {
-  const H = floors * 3.2, cs = Math.cos(yaw), sn = Math.sin(yaw)
-  const at = (lx: number, lz: number): [number, number] => [x + lx * cs + lz * sn, z - lx * sn + lz * cs]
-  wood.box(W + 0.5, 1.6, D + 0.5, x, y + 0.2, z, 0x6a6a68, yaw)
-  wood.box(W, H, D, x, y + 1 + H / 2, z, 0x6a4a2e, yaw)
-  const rise = W * 0.42, slab = Math.hypot(W / 2 + 1.2, rise), tilt = Math.atan2(rise, W / 2 + 1.2)
-  for (const s of [-1, 1]) {
-    const [rx, rz] = at(s * (W / 4 + 0.3), 0)
-    wood.box(slab, 0.34, D + 2.6, rx, y + 1 + H + rise / 2, rz, 0x3a2a1e, yaw, -s * tilt)
-    snow.box(slab + 0.2, 0.7, D + 2.9, rx, y + 1.5 + H + rise / 2, rz, 0xffffff, yaw, -s * tilt)
-  }
-  for (let f = 0; f < floors; f++) for (const lx of [-W * 0.26, W * 0.26]) {
-    for (const s of [-1, 1]) {
-      const [wx, wz] = at(lx, s * (D / 2 + 0.04))
-      lit.box(1.5, 1.6, 0.06, wx, y + 2.6 + f * 3.2, wz, 0xffc070, yaw)
-    }
-  }
-  const [bx, bz] = at(0, D / 2 + 0.8)
-  wood.box(W * 0.9, 0.2, 1.6, bx, y + 1 + 3.2, bz, 0x4a3422, yaw)
-  wood.box(W * 0.9, 1, 0.1, bx + sn * 0.75, y + 1 + 3.7, bz + cs * 0.75, 0x4a3422, yaw)
-}
-
-/** The summit village: chalets round the start, spectators and flags along the in-run. */
+/**
+ * The summit: snow-laden pine forest round the start and the finish, thick
+ * right up to the edges of the road (no village, flags or crowd).
+ */
 function village(k: BuildKit): void {
-  const { circuit: c, world: w, d, root } = k
-  const wood = new Mesher(), snow = new Mesher(), lit = new Mesher()
-  for (let i = 0; i < c.count; i += 9) {
-    const p = c.samples[i]!
-    if (p.y < 190 || c.raised[i]) continue
-    const r = c.rights[i]!
-    for (const s of [-1, 1]) {
-      const lat = s * (c.widths[i]! / 2 + 14 + d.rand() * 16), x = p.x + r.x * lat, z = p.z + r.z * lat
-      if (d.roadGap(x, z) < 10 || w.blocked(x, z, 8)) continue
-      const y = w.terrainAt(x, z), W = 9 + d.rand() * 4, D = 8 + d.rand() * 3, yaw = Math.atan2(r.x * s, r.z * s) + Math.PI
-      chalet(wood, snow, lit, x, y, z, yaw, W, D, 1 + Math.floor(d.rand() * 2))
-      w.addBox(x, z, W / 2 + 0.5, D / 2 + 0.5, yaw)
-    }
-  }
-  place(k, wood, surface('wood'))
-  place(k, snow, surface('plaster', { rough: 0.8 }))
-  place(k, lit, glow(2.4, 1.6, 0.8), false)
-  const fans: [number, number, number, number][] = []
-  for (let i = 4; i < 70; i++) {
+  const { circuit: c, world: w, d } = k
+  const near: THREE.Vector3[] = [], far: THREE.Vector3[] = []
+  const around = (i: number) => {
     const p = c.samples[i]!, r = c.rights[i]!
-    if (c.raised[i]) continue
-    for (const s of [-1, 1]) for (let row = 0; row < 2; row++) {
-      if (d.rand() < 0.4) continue
-      const lat = s * (c.widths[i]! / 2 + 5.5 + row), x = p.x + r.x * lat, z = p.z + r.z * lat
-      fans.push([x, w.terrainAt(x, z), z, Math.atan2(r.x * s, r.z * s) + 1.57])
-    }
-  }
-  crowd(k, fans, [0xc82a2a, 0x2a5ac8, 0xe8e8e8, 0x2a9a6a, 0xe8b02a, 0x2a2e38])
-  const flagTex = canvasTexture(128, 64, (g, W, H) => {
-    const cols = ['#c8262a', '#f4f4f4', '#2a5ac8', '#e8b02a', '#1a9a6a']
-    cols.forEach((col, q) => { g.fillStyle = col; g.fillRect(0, (q / cols.length) * H, W, H / cols.length + 1) })
-  })
-  const poles = new Mesher()
-  for (let i = 6; i < 60; i += 10) {
-    const p = c.samples[i]!, r = c.rights[i]!
-    if (c.raised[i]) continue
+    if (c.raised[i] || c.gap[i]) return
     for (const s of [-1, 1]) {
-      const lat = s * (c.widths[i]! / 2 + 4.2), x = p.x + r.x * lat, z = p.z + r.z * lat, y = w.terrainAt(x, z)
-      poles.post(0.08, 0.05, 9, x, y, z, 0xd8d8dc, 6)
-      const f = new THREE.Mesh(new THREE.PlaneGeometry(3, 1.7), new THREE.MeshStandardMaterial({ map: flagTex, side: THREE.DoubleSide, roughness: 0.8 }))
-      f.position.set(x + 1.5, y + 8, z)
-      root.add(f)
-      w.addPost(x, z, 0.2)
+      for (let q = 0; q < 3; q++) {
+        const lat = s * (c.widths[i]! / 2 + 7 + q * 9 + d.rand() * 6), x = p.x + r.x * lat + (d.rand() - 0.5) * 6, z = p.z + r.z * lat + (d.rand() - 0.5) * 6
+        if (d.roadGap(x, z) < 6 || w.blocked(x, z, 2)) continue
+        const y = w.terrainAt(x, z)
+        if (Math.abs(y - p.y) > 14) continue
+        ;(q < 2 ? near : far).push(new THREE.Vector3(x, y, z))
+      }
     }
   }
-  place(k, poles, surface('paint'), false)
+  // the first and last stretch of the lap: the start straight and the run-in to the line
+  for (let i = 0; i < 110; i += 3) around(i)
+  for (let i = c.count - 110; i < c.count; i += 3) around(i)
+  forest(k, 'snowpine', near, { scale: [0.75, 1.2], tints: [0xffffff, 0xf0f4f8] })
+  forest(k, 'snowpine', far, { scale: [0.9, 1.35], solid: 0, tints: [0xffffff, 0xe8eef4] })
 }
 
 /** The ski jump: the in-run on its steel trestle, the judges' tower, flags down the landing hill. */
@@ -487,6 +448,57 @@ function gondola(k: BuildKit): (t: number) => void {
     }
     cabins.instanceMatrix.needsUpdate = true
   }
+}
+
+/**
+ * Marks the forest trail's way in, which leaves from inside the walled chute
+ * and was easy to miss: a lit timber gate over the trail just past the split,
+ * and an arrow board on the main road before it, on the trail's side.
+ */
+function trailGate(k: BuildKit, trail: Circuit): void {
+  const main = k.circuit, root = k.root
+  const i = Math.min(trail.count - 1, 14), p = trail.samples[i]!, r = trail.rights[i]!, t = trail.tangents[i]!
+  const half = trail.widths[i]! / 2 + 3, yaw = Math.atan2(-t.x, -t.z)
+  const m = new Mesher()
+  for (const s of [-1, 1]) {
+    const x = p.x + r.x * s * half, z = p.z + r.z * s * half
+    m.post(0.35, 0.4, 7.4, x, p.y - 0.4, z, 0x5a4028, 8)
+    k.world.addPost(x, z, 0.45)
+  }
+  m.box(half * 2 + 1.6, 0.6, 0.6, p.x, p.y + 7, p.z, 0x4a3420, yaw)
+  place(k, m, surface('wood'))
+  const board = canvasTexture(512, 128, (g, W, H) => {
+    g.fillStyle = '#3a2614'; g.fillRect(0, 0, W, H)
+    g.strokeStyle = '#7fd0ff'; g.lineWidth = 8; g.strokeRect(6, 6, W - 12, H - 12)
+    g.fillStyle = '#f4f8ff'; g.font = 'bold 64px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
+    g.fillText('FOREST TRAIL', W / 2, H / 2 + 4)
+  })
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.25), new THREE.MeshBasicMaterial({ map: board, side: THREE.DoubleSide, color: new THREE.Color(1.3, 1.3, 1.3) }))
+  sign.position.set(p.x, p.y + 5.6, p.z)
+  sign.rotation.y = yaw
+  root.add(sign)
+  for (const s of [-1, 1]) {
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), glow(3, 2.2, 1.1))
+    lamp.position.set(p.x + r.x * s * (half - 0.2), p.y + 6.4, p.z + r.z * s * (half - 0.2))
+    root.add(lamp)
+  }
+  // the arrow board on the main road, 70 m before the split, on the trail's side
+  const f = trail.join!.from, b = (f - 35 + main.count) % main.count
+  const q = main.samples[b]!, qr = main.rights[b]!, qt = main.tangents[b]!
+  const tp = trail.samples[Math.min(trail.count - 1, 20)]!, fm = main.samples[f]!
+  const side = Math.sign((tp.x - fm.x) * main.rights[f]!.x + (tp.z - fm.z) * main.rights[f]!.z) || 1
+  const arrow = canvasTexture(256, 128, (g, W, H) => {
+    g.fillStyle = '#0b0d14'; g.fillRect(0, 0, W, H)
+    g.fillStyle = '#7fd0ff'
+    g.save(); if (side < 0) { g.translate(W, 0); g.scale(-1, 1) }
+    for (let n = 0; n < 2; n++) { const x = 60 + n * 80; g.beginPath(); g.moveTo(x, 18); g.lineTo(x + 34, 18); g.lineTo(x + 74, H / 2); g.lineTo(x + 34, H - 18); g.lineTo(x, H - 18); g.lineTo(x + 40, H / 2); g.fill() }
+    g.restore()
+  })
+  const lat = side * (main.widths[b]! / 2 + 2.5)
+  const ab = new THREE.Mesh(new THREE.PlaneGeometry(5, 2.5), new THREE.MeshBasicMaterial({ map: arrow, side: THREE.DoubleSide, color: new THREE.Color(1.3, 1.3, 1.3) }))
+  ab.position.set(q.x + qr.x * lat, q.y + 3.2, q.z + qr.z * lat)
+  ab.rotation.y = Math.atan2(-qt.x, -qt.z)
+  root.add(ab)
 }
 
 /** A striped log at the creek jump on the forest trail. */

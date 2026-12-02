@@ -73,6 +73,7 @@ const POINTS: TrackPoint[] = [
 
 export const neon: TrackDef = {
   id: 'neon',
+  biome: 'urban',
   name: 'Neon City',
   news: ['RUSH HOUR - TRAMS RUNNING', 'BLACKOUT'],
   ambience: 'city',
@@ -156,26 +157,13 @@ export const neon: TrackDef = {
     d.prop('fire_hydrant', d.spots(16, 1, 4, { clear: 1, test: (_x, _z, y) => y > 1 }).map((s) => trs(s.x, s.y, s.z, d.rand() * 6, 1.2)), 0.3)
     mist(k, d.spots(20, 0.5, 6, { clear: 0.2, test: (_x, _z, y) => y > 1 }).map((s) => s.setY(s.y + 3)), [10, 18], 0xa090c0, 0.16)
 
-    // hover traffic high between the towers
-    const FLY = 40
-    const flyers = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8, 0.7, 5.4), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), FLY)
-    flyers.frustumCulled = false
-    const lanes = Array.from({ length: FLY }, (_, q) => ({ u: d.rand(), lat: (q % 2 ? 1 : -1) * (16 + d.rand() * 16), up: 40 + (q % 3) * 12, v: (q % 2 ? 1 : -1) * (0.012 + d.rand() * 0.01) }))
-    lanes.forEach((_, q) => flyers.setColorAt(q, new THREE.Color(NEON[q % NEON.length]!).multiplyScalar(2.4)))
-    root.add(flyers)
-    const m4 = new THREE.Matrix4()
+    // flying taxis in glowing sky lanes between the towers (some lanes dip low over the road)
+    const sky = skyTaxis(k)
     // the city's own traffic on the road: busy on lap 1, heavier every lap after
     const cars = traffic(k, 20)
     k.onFrame((f) => {
       cars(f.lap >= 3 ? 20 : f.lap >= 2 ? 15 : 9, f.dt, f.totalLaps > 1 && f.lap >= f.totalLaps)
-      lanes.forEach((l, q) => {
-        l.u = (l.u + l.v * f.dt + 1) % 1
-        const i = Math.floor(l.u * c.count), p = c.samples[i]!, r = c.rights[i]!, t = c.tangents[i]!
-        m4.makeRotationY(Math.atan2(t.x, t.z))
-        m4.setPosition(p.x + r.x * l.lat, Math.max(p.y, 3) + l.up, p.z + r.z * l.lat)
-        flyers.setMatrixAt(q, m4)
-      })
-      flyers.instanceMatrix.needsUpdate = true
+      sky(f.dt)
       tram(f.lap >= 2, f.time, f.dt)
       screen(f.time)
       // the final lap goes dark: towers and street lights fail, signs flicker
@@ -587,6 +575,7 @@ export function traffic(k: BuildKit, max: number): (busy: number, dt: number, da
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 0.1), head); hl.position.set(sd * (W / 2 - 0.35), 0.85, -L / 2 - 0.05); g.add(hl)
     }
     g.visible = false
+    g.userData['keep'] = true // (it drives: the road check must leave it alone)
     root.add(g)
     // saloons and taxis: a proper car model (an everyday hatchback, nothing
     // like the racers), repainted in a city colour; the blocky stand-in goes
@@ -637,11 +626,14 @@ export function traffic(k: BuildKit, max: number): (busy: number, dt: number, da
       // never on a jump: skip straight past a gap
       if (c.gap[i]) { while (c.gap[i % c.count]) i++; car.s = i % c.count }
       i = i % c.count
-      const p = c.samples[i]!, r = c.rights[i]!, t = c.tangents[i]!
-      const half = c.widths[i]! / 2
+      // glide between road samples (snapping to them moved the traffic in 2 m hops)
+      const j = (i + 1) % c.count, u = car.s - Math.floor(car.s)
+      const p = c.samples[i]!, p2 = c.samples[j]!, r = c.rights[i]!, r2 = c.rights[j]!, t = c.tangents[i]!, t2 = c.tangents[j]!
+      const half = (c.widths[i]! + (c.widths[j]! - c.widths[i]!) * u) / 2
       const lat = car.side * Math.max(1.8, car.lane !== 0 ? half - 5.6 : half - 2.6)
-      car.g.position.set(p.x + r.x * lat, p.y, p.z + r.z * lat)
-      const yaw = Math.atan2(-t.x, -t.z)
+      const rx = r.x + (r2.x - r.x) * u, rz = r.z + (r2.z - r.z) * u
+      car.g.position.set(p.x + (p2.x - p.x) * u + rx * lat, p.y + (p2.y - p.y) * u, p.z + (p2.z - p.z) * u + rz * lat)
+      const yaw = Math.atan2(-(t.x + (t2.x - t.x) * u), -(t.z + (t2.z - t.z) * u))
       car.g.rotation.y = yaw
       car.solid.x = car.g.position.x
       car.solid.z = car.g.position.z
@@ -727,4 +719,88 @@ function cityCar(van: boolean, L: number, color: number, taxi: boolean): { paint
   trim.box(W + 0.1, 0.12, L - 1.8, 0, 0.42, 0, 0x1a1a1e)
   if (taxi) trim.box(0.9, 0.28, 0.4, 0, 1.82, -L * 0.1, 0xf8f4e0)
   return { paint, glass, trim }
+}
+
+/**
+ * Flying taxis: lit up so they read as light against the dark sky, not as
+ * shapes. Each has a glowing underside, headlights, a lit roof sign and a red
+ * tail-light trail. They fly nose to tail along glowing sky lanes that follow
+ * the road out between the towers; a few lanes swoop down low over the road
+ * in places, so the taxis whoosh just over your head. Scenery only.
+ */
+function skyTaxis(k: BuildKit): (dt: number) => void {
+  const { circuit: c, root } = k
+  const n = c.count
+  type Lane = { lat: number; up: number; v: number; dips: number[]; col: THREE.Color }
+  const tints = [0xffd23a, 0x3af0ff, 0xff4fd8, 0xffd23a, 0x8a6aff, 0x3af0ff, 0xffd23a, 0xff7a3a]
+  const lanes: Lane[] = tints.map((t, q) => ({
+    lat: (q % 2 ? 1 : -1) * (18 + (q % 4) * 7),
+    up: 30 + (q % 3) * 14,
+    v: (q % 2 ? 1 : -1) * (0.010 + (q % 3) * 0.003),
+    // every third lane comes down low over the road twice a lap
+    dips: q % 3 === 0 ? [0.18 + q * 0.05, 0.62 + q * 0.03] : [],
+    col: new THREE.Color(t),
+  }))
+  /** A lane's point at u round the lap: out beside the road, coming in over it where it dips. */
+  const lanePt = (l: Lane, u: number, out: THREE.Vector3): THREE.Vector3 => {
+    const i = Math.floor((((u % 1) + 1) % 1) * n) % n, p = c.samples[i]!, r = c.rights[i]!
+    let dip = 0
+    for (const d of l.dips) { let du = Math.abs(u - d); du = Math.min(du, 1 - du); dip = Math.max(dip, Math.exp(-((du / 0.025) ** 2))) }
+    const lat = l.lat * (1 - dip), up = l.up + (9 - l.up) * dip
+    return out.set(p.x + r.x * lat, Math.max(p.y, 3) + up, p.z + r.z * lat)
+  }
+  // the lanes themselves: faint glowing lines through the sky
+  const tmp = new THREE.Vector3()
+  for (const l of lanes) {
+    const pts: number[] = []
+    for (let s = 0; s <= 400; s++) { lanePt(l, s / 400, tmp); pts.push(tmp.x, tmp.y - 1.2, tmp.z) }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
+    const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: l.col.clone().multiplyScalar(1.4), transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }))
+    line.frustumCulled = false
+    line.userData['keep'] = true
+    root.add(line)
+  }
+  // a taxi: dark body, and everything that shines on it in one lit piece (local +z is its back)
+  const body = new Mesher()
+  body.box(2, 0.8, 4.8, 0, 0, 0, 0x1c1e26)
+  body.box(1.7, 0.6, 2.4, 0, 0.65, 0.2, 0x262a36)
+  const lit = new Mesher()
+  lit.box(0.9, 0.3, 0.5, 0, 1.1, 0.2, 0xffffff) // roof sign (tinted per lane)
+  for (const s of [-1, 1]) {
+    lit.box(0.45, 0.22, 0.12, s * 0.65, 0.05, -2.42, 0xffffff) // headlights
+    lit.box(0.5, 0.2, 0.12, s * 0.65, 0.1, 2.42, 0xff2a3a) // tail-lights
+  }
+  const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })
+  const bodyMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.6, emissive: 0x0a0a14 })
+  const PER = 5, N = lanes.length * PER
+  const bodies = new THREE.InstancedMesh(body.build(), bodyMat, N)
+  const lights = new THREE.InstancedMesh(lit.build(), glowMat, N)
+  // the glow under it and the light trail behind it
+  const under = new THREE.InstancedMesh(new THREE.PlaneGeometry(3.4, 6.4).rotateX(-Math.PI / 2).translate(0, -0.55, 0), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }), N)
+  const trailTex = canvasTexture(16, 128, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(255,60,80,0.9)'); gr.addColorStop(1, 'rgba(255,60,80,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h) })
+  const trail = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.6, 16).rotateX(-Math.PI / 2).translate(0, 0.1, 2.4 + 8), new THREE.MeshBasicMaterial({ map: trailTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, side: THREE.DoubleSide }), N)
+  lanes.forEach((l, q) => { for (let p = 0; p < PER; p++) { const id = q * PER + p; lights.setColorAt(id, l.col.clone().multiplyScalar(4)); under.setColorAt(id, l.col.clone().multiplyScalar(2.2)) } })
+  for (const m of [bodies, lights, under, trail]) { m.frustumCulled = false; m.userData['keep'] = true; root.add(m) }
+  const us = lanes.map((_, q) => Math.random() + q * 0.13)
+  // (drawn big: up between the towers a car-sized taxi was a speck)
+  const m4 = new THREE.Matrix4(), a = new THREE.Vector3(), b = new THREE.Vector3(), q4 = new THREE.Quaternion(), one = new THREE.Vector3(2.6, 2.6, 2.6), look = new THREE.Matrix4()
+  return (dt) => {
+    lanes.forEach((l, q) => {
+      us[q] = us[q]! + l.v * dt
+      for (let p = 0; p < PER; p++) {
+        // nose to tail along the lane
+        const u = us[q]! - Math.sign(l.v) * p * 0.006
+        lanePt(l, u, a)
+        lanePt(l, u + Math.sign(l.v) * 0.002, b)
+        // local +z is the taxi's back: point it away from where it is going
+        look.lookAt(a, b, THREE.Object3D.DEFAULT_UP)
+        q4.setFromRotationMatrix(look)
+        m4.compose(a, q4, one)
+        const id = q * PER + p
+        bodies.setMatrixAt(id, m4); lights.setMatrixAt(id, m4); under.setMatrixAt(id, m4); trail.setMatrixAt(id, m4)
+      }
+    })
+    for (const m of [bodies, lights, under, trail]) m.instanceMatrix.needsUpdate = true
+  }
 }

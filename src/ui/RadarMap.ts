@@ -11,6 +11,8 @@ interface Road { samples: THREE.Vector3[]; loop: boolean }
 export class RadarMap {
   private readonly ctx: CanvasRenderingContext2D
   private readonly roads: Road[]
+  /** Which side roads are shut just now (not drawn). */
+  closed: boolean[] = []
   private zoom = 0.62
   /** Pixels per metre at rest; it eases out at speed. */
   constructor(private readonly canvas: HTMLCanvasElement, main: THREE.Vector3[], branches: THREE.Vector3[][], private readonly accent = '#3fe0ff') {
@@ -61,8 +63,9 @@ export class RadarMap {
     }
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
-    for (const r of this.roads) stroke(r.samples, r.loop, r.loop ? 13 : 9, 'rgba(255,255,255,0.55)')
-    for (const r of this.roads) stroke(r.samples, r.loop, r.loop ? 9 : 6, '#20253a')
+    const open = this.roads.filter((_, q) => q === 0 || !this.closed[q - 1])
+    for (const r of open) stroke(r.samples, r.loop, r.loop ? 13 : 9, 'rgba(255,255,255,0.55)')
+    for (const r of open) stroke(r.samples, r.loop, r.loop ? 9 : 6, '#20253a')
     // the road ahead of you, bright
     ctx.shadowColor = this.accent
     ctx.shadowBlur = 8

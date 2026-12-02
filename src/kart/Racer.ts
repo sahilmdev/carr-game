@@ -30,6 +30,7 @@ const under = { i: -1, lat: 0, y: 0 }
 const hit: Hit = { nx: 0, nz: 0, depth: 0 }
 const fwd = new THREE.Vector3()
 const _tv = new THREE.Vector3(), _tw = new THREE.Vector3(), _tz = new THREE.Vector3(), _tm = new THREE.Matrix4()
+const _ts = new THREE.Vector3(), _tr = new THREE.Vector3(), _tt = new THREE.Vector3()
 
 /** One car in the race. The player's car and the rivals share all of this. */
 const _roof = new THREE.Vector3()
@@ -41,6 +42,8 @@ export class Racer {
   path: Circuit
   pi = 0
   lap = 0
+  /** How a rival uses items: 'quick' fires at once, 'save' holds for the last lap. */
+  itemStyle: 'quick' | 'save' | null = null
   finished = false
   finishMs = 0
   lastLapMs = 0
@@ -96,11 +99,32 @@ export class Racer {
   private twistLat = 0
   /** Riding a wall panel: the panel, where along it (a sample index) and where the ride began. */
   wallR: WallRide | null = null
+  private wallAway = 0
   private wallS = 0
   private wallS0 = 0
   /** Knocked by a bumper: sliding away at this velocity (m/s), fading. */
   private shoveX = 0
   private shoveZ = 0
+  /** Set by the track each frame: top speed here (1 = normal), grip lost, and where across the road a rival should aim (null: its own line). */
+  pace = 1
+  slick = 0
+  lineHint: number | null = null
+  /** Rope swings let go of, and how well timed the last was (0-1). */
+  swings = 0
+  swingQ = 0
+  /** Thrown up at `v` m/s, on wings or not. */
+  launch(v: number, wings: boolean): void {
+    this.air = true
+    this.airTime = 0
+    this.tricked = false
+    this.canGlide = wings
+    this.vy = v
+    this.car.position.y += 0.6
+    this.zoneCool = 1
+    this.events?.boosted(this)
+  }
+  /** A shove sideways (m/s), fading. */
+  shove(x: number, z: number): void { this.shoveX = x; this.shoveZ = z }
   /** Set by a rival's brain while it waits for something across the road (a gate) to clear. */
   waiting = 0
   /** Hit by an item: spinning, no control. */
@@ -224,6 +248,11 @@ export class Racer {
   private onRails(dt: number, input: InputState, drive: boolean): void {
     if (this.air || !this.onRoad || this.platform) return
     const c = this.roadPath, i = this.roadI
+    // a free lift: hauled up the steep part at a steady pace, steering as normal
+    if (c && c.haul[i] && !c.lock[i]) {
+      if (c.tangents[i]!.y > 0.35) { this.lifting = true; this.car.setSpeed(THREE.MathUtils.clamp(this.car.getSpeed(), 22, 27)) }
+      return
+    }
     if (!c || !c.lock[i]) {
       // off the top of a lift hill: fired out at speed
       if (this.lifting) { this.lifting = false; this.car.setSpeed(Math.max(this.car.getSpeed(), 58)); this.events?.boosted(this) }
@@ -379,9 +408,9 @@ export class Racer {
     const L = this.swingL || v.L
     this.swingW -= (g / L) * Math.sin(this.swingTh) * dt
     this.swingTh += this.swingW * dt
-    const press = drive && ((!!input.nitro && !this.nitroWas) || (!!input.brake && !this.brakeWas))
+    const press = drive && ((!!input.nitro && !this.nitroWas) || ((!!input.brake || !!input.drift) && !this.brakeWas))
     this.nitroWas = !!input.nitro
-    this.brakeWas = !!input.brake
+    this.brakeWas = !!input.brake || !!input.drift
     const letGo = this.swingTh >= 1.0 || this.swingW <= 0.05 || (this.isPlayer ? press : this.swingTh >= this.swingLet)
     this.swingB *= 1 - Math.min(1, dt * 0.8)
     const th = this.swingTh, sp = this.swingW * L
@@ -397,6 +426,9 @@ export class Racer {
     const roof = _roof.set(0, 1.4, 0).applyQuaternion(car.mesh.quaternion).add(p)
     v.holds.push(roof.x, roof.y, roof.z)
     if (letGo) {
+      // how good the moment was: best a little past the bottom, on the way up
+      this.swings++
+      this.swingQ = Math.max(0, 1 - Math.abs(th - 0.62) / 0.4)
       this.swingV = null
       this.air = true
       this.airTime = 0.3
@@ -473,36 +505,47 @@ export class Racer {
     let i = c.closed ? Math.floor(this.tubeS) % n : Math.min(n - 1, Math.floor(this.tubeS))
     // out of the tube (or off the end of a road): back to the ordinary road
     if (!c.tube[i] || (!c.closed && i >= n - 1)) { this.leaveTube(i); return }
-    // speed: the car's own engine and nitro, no grip lost to cornering in here
-    let sp = car.getSpeed()
-    const nitro = drive && !!input.nitro && car.nitro > 0.01
-    car.boosting = nitro
-    if (nitro) car.nitro = Math.max(0, car.nitro - dt / 4)
-    const top = 62 * (nitro ? 1.25 : 1) * car.catchUp
-    if (drive && (input.accelerate || nitro)) sp = Math.min(top, sp + (nitro ? 34 : 18) * dt)
-    else sp = Math.max(0, sp - 6 * dt)
-    if (drive && input.brake) sp = Math.max(0, sp - 22 * dt)
-    // downhill a tube is a slide: gravity speeds you up (and a climb slows you)
+    // speed: the car's own engine, nitro and boosts, no grip lost to cornering in here
+    // (downhill a tube is a slide: gravity speeds you up, and a climb slows you)
     const slope = c.tangents[Math.min(n - 1, i)]!.y
-    sp = Math.min(top * 1.2, Math.max(0, sp - slope * 24 * dt))
-    // never stuck in a tube: a slow car always creeps on
-    if (drive && !input.brake) sp = Math.max(sp, 9)
-    car.setSpeed(sp)
+    this.gateHeld = Math.max(0, this.gateHeld - dt)
+    const self = !this.isPlayer || this.auto
+    const was = car.getSpeed()
+    let sp: number
+    if (!self && drive && input.brake && !input.accelerate && was < 0.6) {
+      // S held at a standstill: back down the tube
+      sp = Math.max(-13, Math.min(0, was) - 12 * dt)
+      car.setSpeed(sp)
+    } else if (was < 0) {
+      // rolling back: the throttle (or letting go) stops it first
+      sp = Math.min(0, was + (drive && input.accelerate ? 40 : 12) * dt)
+      car.setSpeed(sp)
+    } else {
+      sp = car.pathSpeed(dt, drive && !!input.accelerate, drive && !!input.nitro, drive && !!input.brake, slope)
+      // never stuck in a tube: a slow car always creeps on
+      if (drive && !input.brake && (self || input.accelerate)) sp = Math.max(sp, 9)
+      car.setSpeed(sp)
+    }
     this.tubeS += (sp * dt) / (c.length / c.count)
+    if (c.closed && this.tubeS < 0) this.tubeS += n
+    if (!c.closed && this.tubeS < 0) { this.leaveTube(0); return }
     i = c.closed ? Math.floor(this.tubeS) % n : Math.min(n - 1, Math.floor(this.tubeS))
     if (!c.tube[i]) { this.leaveTube(i); return }
+    // a boost ring round the tube kicks you wherever you are on it
+    this.padCool -= dt
+    if (c.pad[i] && this.padCool <= 0) { this.padCool = 0.8; car.kick(1.4); this.events?.boosted(this) }
     const R = c.tube[i]!
     // where to go round the tube: the player steers; a rival picks its own line
     let steer = drive ? (input.right ? 1 : 0) - (input.left ? 1 : 0) : 0
-    if (!this.isPlayer) steer = this.tubeLine(c, i, sp)
-    this.tubeA += steer * (1.1 + sp / 40) * dt
+    if (self) steer = this.tubeLine(c, i, sp)
+    this.tubeA += steer * (1.1 + Math.abs(sp) / 40) * dt * (sp < -0.5 ? -1 : 1)
     // the way out: the tube eases you back to its floor as it ends
     let ahead = 0
     while (ahead < 40 && c.tube[(i + ahead) % n]) ahead++
     if (ahead < 40) this.tubeA *= 1 - Math.min(1, dt * (2.4 - ahead / 20))
     // hold: how hard the car is pressed into the curve, against what gravity
     // takes away the higher it rides (nothing at the bottom, most on the ceiling)
-    const hold = (sp * sp) / (R * 26)
+    const hold = this.gateHeld > 0 ? 9 : (sp * sp) / (R * 26)
     const need = (1 - Math.cos(this.tubeA)) * 0.55
     if (hold < need) {
       // not enough: slide back down towards the bottom, faster the worse it is
@@ -520,8 +563,24 @@ export class Racer {
       let d = this.tubeA - mid
       while (d > Math.PI) d -= Math.PI * 2
       while (d < -Math.PI) d += Math.PI * 2
-      if (Math.abs(d) < half) {
-        // knocked clear to the nearer open edge; the knock costs speed once, not every frame
+      if (Math.abs(d) < half && sp < 0) {
+        // backed into it
+        this.tubeS = g.i1 + 1.01
+        i = g.i1 + 1
+        car.setSpeed(0)
+        break
+      } else if (Math.abs(d) < half && i <= g.i0 + 1) {
+        // a solid bulkhead: it stops you dead. Steer round the wall to the open side.
+        this.tubeS = g.i0 - 1 + (c.closed ? Math.floor(this.tubeS / n) * n : 0)
+        i = g.i0 - 1
+        if (this.hitCool <= 0 && sp > 22) { this.hitCool = 0.6; this.events?.crash(this, 0.8, p) }
+        car.setSpeed(Math.min(sp, 2))
+        // (it can't slide off the wall while it's pressed against the gate, and inches towards the gap)
+        this.gateHeld = 0.5
+        if (steer === 0 || self) this.tubeA += Math.sign(d || 1) * dt * 1.1
+        break
+      } else if (Math.abs(d) < half) {
+        // a rolling gate sweeping onto you from the side: pushed along with it
         this.tubeA = mid + Math.sign(d || 1) * (half + 0.08)
         if (this.hitCool <= 0) { this.hitCool = 0.6; car.setSpeed(sp * 0.6); this.events?.crash(this, 0.35, p) }
       }
@@ -529,7 +588,11 @@ export class Racer {
     // (a knock off a turning gate can land anywhere: back into -PI..PI)
     this.tubeA = Math.atan2(Math.sin(this.tubeA), Math.cos(this.tubeA))
     // place the car on the inside of the tube at that angle
-    const s = c.samples[i]!, rt = c.rights[i]!, t = c.tangents[i]!
+    // between this sample and the next by how far along it the car is: snapped to
+    // the samples, a slow car (backing up) moved in visible steps, like a low frame rate
+    const i2 = c.closed ? (i + 1) % n : Math.min(n - 1, i + 1)
+    const fr = THREE.MathUtils.clamp(this.tubeS - Math.floor(this.tubeS), 0, 1)
+    const s = _ts.lerpVectors(c.samples[i]!, c.samples[i2]!, fr), rt = _tr.lerpVectors(c.rights[i]!, c.rights[i2]!, fr).normalize(), t = _tt.lerpVectors(c.tangents[i]!, c.tangents[i2]!, fr).normalize()
     const ca = Math.cos(this.tubeA), sa = Math.sin(this.tubeA)
     // the tube's centre is R over the road; the car sits at "down" turned by the angle
     const ox = rt.x * sa * R, oy = -ca * R, oz = rt.z * sa * R
@@ -551,6 +614,11 @@ export class Racer {
   }
 
   /** A rival's line round a tube: the inside of the bend ahead, and round anything in the way. */
+  /** Seconds since pressed against a tube's gate. */
+  private gateHeld = 0
+  /** The computer is driving this car (after the finish). */
+  auto = false
+
   private tubeLine(c: Circuit, i: number, sp: number): number {
     const n = c.count
     const t0 = c.tangents[i]!, t1 = c.tangents[(i + 24) % n]!
@@ -577,7 +645,7 @@ export class Racer {
   private leaveTube(i: number): void {
     const c = this.tubeC!, car = this.car, p = car.position
     const s = c.samples[i]!, rt = c.rights[i]!, half = c.widths[i]! / 2 - 1.4
-    const R = c.tube[(i - 1 + c.count) % c.count] || 6
+    const R = c.tube[(i - 1 + c.count) % c.count] || c.tube[(i + 1) % c.count] || 6
     const lat = THREE.MathUtils.clamp(Math.sin(this.tubeA) * R, -half, half)
     this.tubeC = null
     p.set(s.x + rt.x * lat, s.y, s.z + rt.z * lat)
@@ -622,15 +690,20 @@ export class Racer {
     const a = c.samples[i]!, b = c.samples[j]!, r = c.rights[i]!, t = c.tangents[i]!, half = c.widths[i]! / 2
     const k = THREE.MathUtils.clamp((this.wallS - this.wallS0) / Math.max(1, wr.i1 - this.wallS0), 0, 1)
     const lift = Math.sin(k * Math.PI)
-    const lat = wr.side * (half - 0.6)
+    // on the wall's face, not hanging in the air beside it: out to the panel as it tips up
+    const up = THREE.MathUtils.smoothstep(lift, 0, 0.6)
+    const lat = wr.side * (half - 0.6 + 1.0 * up)
     p.set(a.x + (b.x - a.x) * u + r.x * lat, a.y + (b.y - a.y) * u + wr.h * lift + 0.2, a.z + (b.z - a.z) * u + r.z * lat)
     car.heading = Math.atan2(-t.x, -t.z)
     this.follow()
     car.mesh.position.copy(p)
     car.mesh.rotation.set(0, car.heading, 0)
-    car.mesh.rotateZ(wr.side * 1.3 * Math.min(1, lift * 1.6))
+    car.mesh.rotateZ(wr.side * 1.3 * up)
+    // steering away drops you off, but only when meant: held a moment, not a twitch
     const away = drive && (wr.side > 0 ? !!input.left && !input.right : !!input.right && !input.left)
-    if (k >= 1 || (away && k > 0.15)) {
+    this.wallAway = away ? this.wallAway + dt : 0
+    if (k >= 1 || (this.wallAway > 0.3 && k > 0.25)) {
+      this.wallAway = 0
       this.wallR = null
       car.mesh.rotation.set(0, car.heading, 0)
       // off the wall, back onto the road: a lane in from the edge, with a kick for riding it
@@ -714,17 +787,34 @@ export class Racer {
 
   private edgeRail(): void {
     // low rails along the road edge: only where the track has them
-    const c = this.path, p = this.car.position
-    const i = this.pi, half = c.widths[i]! / 2
-    const sp = c.samples[i]!, r = c.rights[i]!
-    if (Math.abs(p.y - sp.y) > 4) return
-    const lat = (p.x - sp.x) * r.x + (p.z - sp.z) * r.z
-    const side = lat > 0 ? c.railR[i] : c.railL[i]
+    const p = this.car.position
+    let c = this.path, i = this.pi
+    let sp = c.samples[i]!, r = c.rights[i]!, half = c.widths[i]! / 2
+    let lat = (p.x - sp.x) * r.x + (p.z - sp.z) * r.z
+    let side = Math.abs(p.y - sp.y) <= 4 && (lat > 0 ? c.railR[i] : c.railL[i])
+    if (!side) {
+      // where a fork splits off, the car can already count as on the side road (no
+      // wall) while still running beside the main road's wall: that wall holds too
+      for (const o of this.circuit.all) {
+        if (o === this.path) continue
+        const list = o.near(p.x, p.z)
+        if (!list) continue
+        let j = -1, bd = 1e9
+        for (const q of list) { const s = o.samples[q]!, d = (s.x - p.x) ** 2 + (s.z - p.z) ** 2; if (d < bd && Math.abs(s.y - p.y) <= 4) { bd = d; j = q } }
+        if (j < 0) continue
+        const s = o.samples[j]!, rr = o.rights[j]!, l = (p.x - s.x) * rr.x + (p.z - s.z) * rr.z
+        if (!(l > 0 ? o.railR[j] : o.railL[j])) continue
+        c = o; i = j; sp = s; r = rr; half = o.widths[j]! / 2; lat = l; side = true
+        break
+      }
+    }
     if (!side || Math.abs(lat) < half - 1.2 || Math.abs(lat) > half + 3.5) return
     const push = Math.abs(lat) - (half - 1.2), dir = -Math.sign(lat)
     p.x += r.x * dir * push
     p.z += r.z * dir * push
+    this.hitBy = 'rail'
     this.scrape(r.x * dir, r.z * dir)
+    this.hitBy = ''
   }
 
   /** Slide along something: steer the car away and lose speed by how square it hit. */
@@ -743,6 +833,7 @@ export class Racer {
       if (this.hitCool <= 0 && fast > 7 && into > 0.16) {
         this.hitCool = 0.45
         this.crashes++
+        this.lastHit = (this.hitBy || 'solid') + (into > 0.5 ? '!' : '')
         this.events?.crash(this, into, car.position)
       }
       // head-on at speed is a hard stop; a glancing touch costs a little
@@ -751,6 +842,9 @@ export class Racer {
   }
 
   events: RacerEvents | null = null
+  /** What the last knock was against (for the test tools). */
+  lastHit = ''
+  private hitBy = ''
 
   /** Struck by an item: a shield takes it, otherwise the car spins out. */
   struck(): boolean {
@@ -843,6 +937,8 @@ export class Racer {
         this.canGlide = false
         this.aiTrick = !this.isPlayer && Math.random() < 0.6 ? 0.3 : 0
         this.vy = q.lift
+        // thrown up at a marked glide: the wings come out
+        for (let k = 0; k < 14 && !this.canGlide; k++) this.canGlide = !!this.path.glide[this.path.closed ? (this.pi + k) % this.path.count : Math.min(this.path.count - 1, this.pi + k)]
         p.y += 0.6
         this.events?.boosted(this)
       }
@@ -881,7 +977,9 @@ export class Racer {
     this.follow()
     if (w.wallRides.length && !this.air && this.catchWall()) return
     if (!this.air && Math.abs(this.path.tilt(this.pi)) > 0.04) { this.startTwist(); return }
-    if (!this.air && this.path.tube[this.pi]) { this.startTube(); return }
+    // inside a tube's span you are always on its inside, even arriving in the
+    // air: on the hidden road under it you could drive off its open edge
+    if (this.path.tube[this.pi] && this.car.position.y < this.path.samples[this.pi]!.y + this.path.tube[this.pi]! * 2.2) { this.air = false; this.vy = 0; this.startTube(); return }
     // up the wall of a half-pipe: gravity pulls you back down towards the middle
     if (!this.air && this.path.pipe[this.pi]) {
       const c = this.path, i = this.pi, s = c.samples[i]!, r = c.rights[i]!
@@ -917,14 +1015,52 @@ export class Racer {
     const gy = this.onRoad ? g : this.groundAt(p.x, p.z, p.y)
     this.groundY = gy
 
-    // a trick: tap the brake just after take-off
-    const tap = !!input.brake && !this.brakeWas && drive
-    this.brakeWas = !!input.brake
+    // a trick: tap the drift key (or the brake) just after take-off
+    const trickKey = !!input.brake || !!input.drift
+    const tap = trickKey && !this.brakeWas && drive
+    this.brakeWas = trickKey
     if (this.air) {
       if (this.canGlide && this.airTime > 0.1) this.gliding = true
       const grav = this.gliding ? GLIDE_G : (w.def.gravity ?? GRAVITY)
       this.vy -= grav * dt
-      if (this.gliding) this.vy = Math.max(this.vy, GLIDE_SINK)
+      if (this.gliding) {
+        const sink = w.def.glideSink ? -w.def.glideSink : GLIDE_SINK
+        this.vy = Math.max(this.vy, sink)
+        // hands off the wheel, the wings settle you back over the line to the landing
+        if (!input.left && !input.right) {
+          const gs = this.path.samples[this.pi]!, gr = this.path.rights[this.pi]!, gt = this.path.tangents[this.pi]!
+          const lat = (p.x - gs.x) * gr.x + (p.z - gs.z) * gr.z
+          const back = THREE.MathUtils.clamp(-lat * 0.7, -9, 9) * dt
+          p.x += gr.x * back
+          p.z += gr.z * back
+          let dh = Math.atan2(-gt.x, -gt.z) - car.heading
+          while (dh > Math.PI) dh -= Math.PI * 2
+          while (dh < -Math.PI) dh += Math.PI * 2
+          car.heading += dh * Math.min(1, dt * 1.6)
+        }
+        // the wings hold enough airspeed to reach the road on the far side from
+        // this height: a slow launch (after a crash, say) still makes it across
+        const gp = this.path
+        let land = -1
+        for (let k = 1; k < 400; k++) {
+          const j = gp.closed ? (this.pi + k) % gp.count : Math.min(gp.count - 1, this.pi + k)
+          if (!gp.gap[j]) { land = j; break }
+          if (j === gp.count - 1) break
+        }
+        if (land >= 0) {
+          const ls = gp.samples[land]!, height = p.y - ls.y
+          if (height > 1) {
+            // time to come down: rising first (if thrown up), then sinking at the glider's rate
+            const up = Math.max(0, this.vy) / GLIDE_G
+            const fall = (height + Math.max(0, this.vy) ** 2 / (2 * GLIDE_G)) / -sink
+            const need = Math.hypot(ls.x - p.x, ls.z - p.z) / (up + fall) * 1.12
+            if (car.getSpeed() < need) car.setSpeed(Math.min(need, 70))
+            // on a short, steep flight a car going flat out would sail past the
+            // landing: the wings brake it to land on the ramp
+            else if (w.def.glideSink && car.getSpeed() > need * 1.12) car.setSpeed(car.getSpeed() + (need * 1.12 - car.getSpeed()) * Math.min(1, dt * 2.5))
+          }
+        }
+      }
       p.y += this.vy * dt
       // inside a tube: never up through its roof
       if (w.def.airCeiling !== undefined) {
@@ -1002,12 +1138,15 @@ export class Racer {
     const under2 = this.onRoad
     this.surface = under2 ? 'concrete' : w.surfaceAt(p.x, p.z)
     if (!this.air) {
-      car.topBonus = under2 ? 1 : TOP_ON[this.surface]
+      car.topBonus = (under2 ? 1 : TOP_ON[this.surface]) * this.pace
       car.surfaceDrag = under2 ? 0 : 12
+      // through shallow water: about a third slower, but it lets you go on
+      if (!under2 && w.wading(p.x, p.z, p.y)) { car.topBonus = 0.7 * this.pace; car.surfaceDrag = 12 }
       const rp = this.roadPath
       const deck = this.platform || !rp ? 0 : rp.deck[this.roadI]
       car.surfaceSlip = !under2 && this.surface === 'mud' ? 0.55 : !under2 && this.surface === 'snow' ? 0.35 : !under2 ? 0.15
         : Math.max(this.roadSlip, deck === ICE ? 0.5 : deck === DIRT ? 0.24 : 0)
+      car.surfaceSlip = Math.max(car.surfaceSlip, this.slick)
       // mud or flood water lying on the road: slower and slippery
       if (under2) {
         const patch = w.patchAt(p.x, p.z)
@@ -1075,10 +1214,12 @@ export class Racer {
     const w = this.world, p = this.car.position
     const sp = this.path.samples[this.pi]!
     if (this.onRoad && !this.air) { this.safeI = this.roadI; this.safePath = this.roadPath }
-    const drowned = p.y < w.sea + 0.1
+    const drowned = p.y < w.sea + 0.1 && !w.wading(p.x, p.z, p.y)
     const lost = w.outside(p.x, p.z)
     // down off a viaduct with no way back up
-    const below = !this.onRoad && !this.air && sp.y - p.y > 5 && Math.hypot(sp.x - p.x, sp.z - p.z) < 60
+    // (a long way down, a pit or a canyon floor, counts from further off: nobody drives out of those)
+    const drop = sp.y - p.y
+    const below = !this.onRoad && !this.air && drop > 5 && Math.hypot(sp.x - p.x, sp.z - p.z) < (drop > 20 ? 150 : 60)
     this.low = below ? this.low + dt : 0
     // (in the air the road being followed lags behind the car: a long jump or
     // glide is not "far", only one that has gone on far too long)
@@ -1106,7 +1247,18 @@ export class Racer {
       this.watchAt = this.progress
       if (moved < (this.isPlayer ? 25 : 30) && !this.finished) { this.startRescue(true); return }
     }
-    if (drowned || lost || far || this.low > 1.4 || p.y < -80 || this.stuck > 3) this.startRescue()
+    // off the side of a bridge: nothing down there but a long fall. The drone
+    // takes you as soon as you're clearly over the edge and dropping, not
+    // after you've hit the ground a long way below (never on a jump's gap,
+    // or gliding, where being off the road and in the air is the point)
+    let overEdge = false
+    if (this.air && !this.gliding && this.path.raised[this.pi] && drop > 6) {
+      const r = this.path.rights[this.pi]!, lat = Math.abs((p.x - sp.x) * r.x + (p.z - sp.z) * r.z)
+      let jump = false
+      for (let q = -40; q <= 40 && !jump; q += 2) { const j = this.pi + q; if (j >= 0 && j < this.path.count && this.path.gap[j]) jump = true }
+      overEdge = !jump && lat > this.path.widths[this.pi]! / 2 + 2
+    }
+    if (overEdge || drowned || lost || far || this.low > 1.4 || p.y < -80 || this.stuck > 3) this.startRescue()
   }
   private airT = 0
 
@@ -1121,7 +1273,13 @@ export class Racer {
     const behind = c === this.path ? (c.closed ? (this.pi - from + c.count) % c.count : this.pi - from) : -1
     if (behind < 0 || behind > 160) { c = this.path; from = c.closed ? (this.pi - 20 + c.count) % c.count : Math.max(0, this.pi - 20) }
     // a road that's shut: back to the main road before it
-    if (c.shut && c.join) { from = c.join.from; c = this.circuit }
+    // (level with where you went off, on the road that's open: not back at the fork)
+    if (c.shut && c.join) {
+      const main = this.circuit, j = c.join, span = (j.to - j.from + main.count) % main.count
+      const q = this.car.position, at = main.track(q.x, q.z, j.from, span + 1, q.y)
+      from = (at - 14 + main.count) % main.count
+      c = main
+    }
     // set down a little AHEAD of where the road was lost (or of where it's
     // stuck): being carried back to the same spot was no rescue at all
     if (stranded) { c = this.path; from = this.pi }

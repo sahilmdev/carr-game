@@ -113,7 +113,8 @@ export class Mesher {
     return this.add(new THREE.CylinderGeometry(r, r, len, seg), new THREE.Matrix4().compose(mid, q, new THREE.Vector3(1, 1, 1)), color)
   }
 
-  build(): THREE.BufferGeometry { return mergeGeometries(this.parts, false)! }
+  // (nothing in it: an empty geometry, not a crash: a track can come up with nothing to place)
+  build(): THREE.BufferGeometry { return this.parts.length ? mergeGeometries(this.parts, false)! : new THREE.BufferGeometry() }
   get empty(): boolean { return !this.parts.length }
 }
 

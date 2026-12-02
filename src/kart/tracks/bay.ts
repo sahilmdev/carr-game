@@ -8,7 +8,7 @@ import { arrows, crates, findGap, gantry, glow, movingDeck, stands, puddleMateri
 
 /*
  * Cosmos Bay, as a journey round a bay. Start on the seafront promenade,
- * climb through the hillside town onto the headland and past the lighthouse,
+ * climb the long hairpin road through the hillside town onto the headland and past the lighthouse,
  * then out over the water on the tall cable-stayed bridge to the island. Jump
  * the cove on the island's crest, come back across the low causeway with the
  * waves breaking over it, along the east cliffs, and home past the harbour:
@@ -43,11 +43,20 @@ const POINTS: TrackPoint[] = [
   [-80, 5, -28, { items: true }],
   // 3: up through the old town onto the headland
   [-200, 8, -10],
-  [-262, 16, 40],
-  [-335, 25, 30],
-  [-400, 32, -40],
-  [-432, 36, -140, { items: true }],
-  // 8: past the lighthouse, to the north tip
+  // the long way up through the streets: a sweep east over the rooftops, a
+  // hairpin at the top of the town, and back west with the whole bay below
+  [-264, 13, 34],
+  [-252, 18, 108],
+  [-184, 23, 162, { items: true }],
+  [-118, 28, 206],
+  [-112, 32, 258, { bank: 1, w: 20 }],
+  [-168, 36, 296, { bank: 1, w: 20 }],
+  [-262, 38, 276, { pad: 0 }],
+  [-346, 38, 212],
+  [-392, 37, 122],
+  [-416, 36, 20],
+  [-434, 37, -110, { items: true }],
+  // 15: past the lighthouse, to the north tip
   [-462, 40, -260],
   [-445, 41, -360, { pad: 0 }],
   // 10: the bridge: up over the open water and down onto the island
@@ -85,14 +94,18 @@ const POINTS: TrackPoint[] = [
 
 export const bay: TrackDef = {
   id: 'bay',
+  biome: 'coastal',
+  roadside: { density: 0.6 },
   name: 'Cosmos Bay',
   news: ["WIND'S UP - WAVES ON THE CAUSEWAY", 'STORM SWELL - THE CAUSEWAY FLOODS'],
-  weather: ['rain', 'fog'],
+  weather: ['fog'],
   ambience: 'coast',
   width: 18,
   bank: 3.2,
   shoulder: 24,
   accent: 0xff8a3c,
+  // no swinging barriers: one stood right where the pier jump lands
+  booms: false,
   sea: 0,
   water: { deep: 0x063a66, shallow: 0x1fa7a8, waves: 0.7 },
   road: { lines: 'circuit', grime: 0x8a7a62, kerbColors: [0xc42b22, 0xece8e0] },
@@ -117,10 +130,13 @@ export const bay: TrackDef = {
     {
       // off the end of the fishing pier and over the harbour mouth: a boost
       // (or nitro, or a drift boost) carries you across; flat out isn't enough
-      name: 'Pier jump', from: 27, to: 0, odds: 0.35,
+      name: 'Pier jump', from: 34, to: 0, odds: 0.35,
       points: [
-        [345, 6, -86, { raised: true, deck: 'wood', w: 13, pad: 0 }],
-        [318, 8.5, -80, { raised: true, deck: 'wood', w: 13 }],
+        // a wide apron at the root: drivers cut the corner onto the pier, and
+        // a narrow deck there dropped them in the water beside it
+        [345, 6, -86, { raised: true, deck: 'wood', w: 24, pad: 0 }],
+        // a second strip on the ramp itself: the first one's kick runs out before the lip
+        [318, 8.5, -80, { raised: true, deck: 'wood', w: 16, pad: 0 }],
         [300, 11, -76, { raised: true, gap: true, w: 13 }],
         [270, 8, -68, { raised: true, gap: true, w: 13 }],
         [244, 6.5, -63, { raised: true, w: 16 }],
@@ -152,7 +168,8 @@ export const bay: TrackDef = {
     buildHarbour(k, c.branches[1]!)
     buildBridge(k)
     buildIsland(k)
-    const beacon = lighthouse(k, -528, -250)
+    // (no lighthouse: it stood alone on the headland for no reason)
+    const beacon = new THREE.Object3D()
 
     // trees and ground cover: olives and oaks on the hills, pines on the headland and the island
     const dry = (_x: number, _z: number, y: number) => y > 5
@@ -247,7 +264,8 @@ export const bay: TrackDef = {
       k.onFrame((f) => {
         const last = f.totalLaps > 1 && f.lap >= f.totalLaps
         phase = (phase + f.dt * (last ? 1.35 : 1)) % 16
-        const top = f.lap >= 2 ? 7 : 5
+        // low enough that the leap lands on the road: at 5-7 m cars flew off the bend after it into the harbour
+        const top = f.lap >= 2 ? 4.5 : 3
         // down 6 s, up over 3 s, held 3 s, down over 3 s, 1 s rest
         const u = phase < 6 ? 0 : phase < 9 ? (phase - 6) / 3 : phase < 12 ? 1 : phase < 15 ? 1 - (phase - 12) / 3 : 0
         const h = top * u * u * (3 - 2 * u)
@@ -333,25 +351,8 @@ function villa(m: Mesher, roofs: Mesher, x: number, y: number, z: number, yaw: n
 /** The hillside town: villas facing the road, palms and lamps along the front. */
 function buildTown(k: BuildKit): void {
   const { circuit: c, world: w, d } = k
-  const walls = new Mesher(), roofs = new Mesher()
-  const inTown = (p: THREE.Vector3) => p.z > -60 && p.x < 240 && p.x > -380
-  for (let i = 0; i < c.count; i += 7) {
-    const p = c.samples[i]!
-    if (!inTown(p)) continue
-    const r = c.rights[i]!, t = c.tangents[i]!
-    for (const side of [-1, 1]) for (let row = 0; row < 4; row++) {
-      const lat = side * (c.widths[i]! / 2 + 9 + row * 14 + d.rand() * 4), x = p.x + r.x * lat, z = p.z + r.z * lat
-      if (d.roadGap(x, z) < 12 || w.blocked(x, z, 7)) continue
-      const y = w.terrainAt(x, z)
-      if (y < 3.5) continue
-      const wd = 7 + d.rand() * 5, dp = 6 + d.rand() * 3, yaw = Math.atan2(-side * r.x, -side * r.z) + Math.PI
-      villa(walls, roofs, x, y, z, yaw, wd, dp, 2 + Math.floor(d.rand() * 2 + (row > 1 ? 1 : 0)), d.rand)
-      w.addBox(x, z, wd / 2 + 0.3, dp / 2 + 0.3, yaw)
-      void t
-    }
-  }
-  place(k, walls, surface('plaster'))
-  place(k, roofs, surface('stone', { rough: 0.8 }))
+  // (no houses: the villas that lined the climb were taken out on request)
+  void villa
   // palms and lamps along the promenade, on the sea side
   const front: THREE.Vector3[] = [], lamps: THREE.Matrix4[] = []
   for (let i = 0; i < c.count; i += 6) {
@@ -369,7 +370,6 @@ function buildTown(k: BuildKit): void {
   }
   d.trees('palm', front, [1.1, 1.6], 0.7)
   d.prop('bk:street_lamp_01', lamps, 0.25)
-  crates(d, d.spots(12, 2, 8, { from: 0.0, to: 0.1, clear: 1.5 }), 0xc8a878)
 }
 
 /** The harbour: stone quay round the basin, piles under the pier, fishing boats. */
@@ -458,8 +458,8 @@ function buildIsland(k: BuildKit): void {
   const fort = [new THREE.Vector3(60, 0, -790), new THREE.Vector3(-140, 0, -620)]
     .map((p) => p.setY(w.terrainAt(p.x, p.z)))
     .filter((p) => d.roadGap(p.x, p.z) > 22)
-  d.prop('bk:fort_tower', fort.map((s) => trs(s.x, s.y - 1.5, s.z, d.rand() * 6, 1.3)), 0, undefined, 0)
-  for (const s of fort) w.addPost(s.x, s.z, 10)
+  // (no fort tower on the crest: taken out on request)
+  void fort
   // rocks ringing the cove below the jump
   const rocks: THREE.Matrix4[] = []
   for (let a = 0; a < 6.28; a += 0.5) {
@@ -480,27 +480,3 @@ function buildIsland(k: BuildKit): void {
   void root
 }
 
-/** Stone lighthouse with a red band and a turning lamp. */
-function lighthouse(k: BuildKit, x: number, z: number): THREE.Object3D {
-  const { world: w, root } = k, y = w.terrainAt(x, z)
-  const stone = new Mesher(), paint = new Mesher(), iron = new Mesher()
-  stone.post(19, 16, 6, x, y - 2, z, 0xb4ac9c, 28)
-  paint.post(9.5, 6, 62, x, y + 3, z, 0xf0ece2, 28)
-  for (const b of [18, 40]) paint.post(9.5 - (b / 62) * 3.5 + 0.06, 9.5 - ((b + 10) / 62) * 3.5 + 0.06, 10, x, y + 3 + b, z, 0xb02a24, 28)
-  iron.add(new THREE.CylinderGeometry(8.4, 6.2, 1, 24), trs(x, y + 65.4, z), 0x23262c)
-  for (let a = 0; a < 20; a++) {
-    const th = (a / 20) * 6.283
-    iron.post(0.07, 0.07, 1.4, x + Math.cos(th) * 8, y + 65.8, z + Math.sin(th) * 8, 0x23262c, 5)
-  }
-  iron.add(new THREE.TorusGeometry(8, 0.09, 6, 30), trs(x, y + 67.2, z, 0, 1, Math.PI / 2), 0x23262c)
-  iron.post(4.2, 4.2, 0.5, x, y + 65.8, z, 0x23262c, 16)
-  iron.add(new THREE.ConeGeometry(4.9, 3.2, 16), trs(x, y + 73, z), 0x1f3a3a)
-  place(k, stone, surface('stone'))
-  place(k, paint, surface('plaster'))
-  place(k, iron, surface('metal'))
-  const lamp = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, 5, 14), glow(3.4, 2.8, 1.8))
-  lamp.position.set(x, y + 68.8, z)
-  root.add(lamp)
-  w.addPost(x, z, 11)
-  return lamp
-}

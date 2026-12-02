@@ -14,12 +14,18 @@ export function tidyProps(root: THREE.Object3D, circuit: Circuit, world: World):
   const m4 = new THREE.Matrix4(), box = new THREE.Box3(), zero = new THREE.Matrix4().makeScale(0, 0, 0)
   let removed = 0, solid = 0
   const meshes: THREE.InstancedMesh[] = []
+  // where props were taken away: their trunk posts go with them (a tree's
+  // picture gone but its collision left behind was an invisible wall)
+  const dropped: { x: number; z: number; r: number }[] = []
+  const at = new THREE.Vector3()
   root.traverse((o) => {
     if (o.userData['keep']) return
     let p: THREE.Object3D | null = o
     while (p) { if (p.userData['keep']) return; p = p.parent }
     const m = o as THREE.InstancedMesh
-    if (!m.isInstancedMesh || !m.visible) return
+    // hidden ones too: props drawn only near the camera start hidden, and would
+    // otherwise come back on the road when you drive up to them
+    if (!m.isInstancedMesh) return
     const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.Material & { toneMapped?: boolean; blending?: number }
     if (mat.transparent || mat.blending === THREE.AdditiveBlending || mat.toneMapped === false) return
     meshes.push(m)
@@ -32,7 +38,7 @@ export function tidyProps(root: THREE.Object3D, circuit: Circuit, world: World):
       m.getMatrixAt(q, m4)
       box.copy(m.geometry.boundingBox!).applyMatrix4(m4).applyMatrix4(m.matrixWorld)
       const sx = box.max.x - box.min.x, sz = box.max.z - box.min.z, h = box.max.y - box.min.y
-      if (h < 0.7 || sx > 40 || sz > 40) continue
+      if (h < 0.3 || sx > 40 || sz > 40) continue
       const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2, foot = Math.max(sx, sz) / 2
       // the nearest road surface under or beside it
       let best: { out: number; y: number } | null = null
@@ -53,21 +59,44 @@ export function tidyProps(root: THREE.Object3D, circuit: Circuit, world: World):
         if (!best || out < best.out) best = { out, y: s.y }
       }
       if (!best) continue
-      if (best.out < -0.4 && foot < 8) {
+      // on the road, or reaching more than half a metre over its edge (a wide
+      // rock beside the road can lean into the lanes): take it away
+      if ((best.out < -0.4 || best.out - foot * 0.8 < -0.5) && foot < 8) {
         // on the road: take it away
+        at.setFromMatrixPosition(m4).applyMatrix4(m.matrixWorld)
+        dropped.push({ x: at.x, z: at.z, r: Math.max(1.2, foot * 0.3) })
         m.setMatrixAt(q, zero)
         changed = true
         removed++
       } else if (best.out >= 0.6 && best.out < 4 + foot && h > 1.8 && !world.blocked(cx, cz, 0.3)) {
         // just beside the road with nothing solid there: make it solid, but
-        // never so wide that the post reaches onto the road
-        world.addPost(cx, cz, THREE.MathUtils.clamp(foot * 0.5, 0.3, Math.min(2, best.out - 0.3)), box.max.y)
-        solid++
+        // never so wide that the post reaches onto the road (any road at this
+        // height: the nearest-sample test above can miss a branch running close)
+        const r = THREE.MathUtils.clamp(foot * 0.5, 0.3, Math.min(2, best.out - 0.3))
+        if (edgeGap(circuit, cx, cz, box.min.y) > r + 0.6) {
+          world.addPost(cx, cz, r, box.max.y)
+          solid++
+        }
       }
     }
     if (changed) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere() }
   }
+  if (dropped.length) {
+    world.clearSolids((s) => s.hx === undefined && s.r <= 2.5 && dropped.some((d) => Math.hypot(s.x - d.x, s.z - d.z) < d.r))
+  }
   return { removed, solid }
+}
+
+/** Metres from a point to the edge of the nearest road at about its height (negative: on it). */
+function edgeGap(circuit: Circuit, x: number, z: number, y: number): number {
+  let best = 1e9
+  for (const c of circuit.all) for (let i = 0; i < c.count; i++) {
+    const p = c.samples[i]!
+    if (Math.abs(p.y - y) > 4) continue
+    const d = Math.hypot(p.x - x, p.z - z) - c.widths[i]! / 2
+    if (d < best) best = d
+  }
+  return best
 }
 
 /**
@@ -99,6 +128,8 @@ export function carveRoads(root: THREE.Object3D, circuit: Circuit, world: World)
   root.traverse((o) => {
     let p: THREE.Object3D | null = o
     while (p) { if (p.userData['keep']) return; p = p.parent }
+    // (anything inside a hidden group is a thing in waiting: traffic, debris)
+    for (let q = o.parent; q && q !== root; q = q.parent) if (!q.visible) return
     const m = o as THREE.Mesh
     if (!m.isMesh || (m as THREE.InstancedMesh).isInstancedMesh || !m.visible) return
     const mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.Material & { toneMapped?: boolean; blending?: number; customProgramCacheKey?: () => string }
@@ -106,7 +137,9 @@ export function carveRoads(root: THREE.Object3D, circuit: Circuit, world: World)
     if (mat.customProgramCacheKey?.() === 'kart-road') return
     m.updateMatrixWorld(true)
     // only geometry laid out in world space: anything placed by a transform may move
-    if (!m.matrixWorld.equals(IDENTITY)) return
+    // (moving things are marked keep by their track: a fixed mesh placed by a
+    // transform is tested in world space too, unless its geometry is shared)
+    if (!m.matrixWorld.equals(IDENTITY) && (m.geometry.userData['shared'] || m.userData['shared'])) return
     meshes.push(m)
   })
   let tris = 0
@@ -116,11 +149,13 @@ export function carveRoads(root: THREE.Object3D, circuit: Circuit, world: World)
     if (!pos) continue
     const index = g.index
     const n = index ? index.count / 3 : pos.count / 3
+    const mw = m.matrixWorld, moved = !mw.equals(IDENTITY)
     let cut = 0
     const keep: number[] = []
     for (let t = 0; t < n; t++) {
       const i0 = index ? index.getX(t * 3) : t * 3, i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1, i2 = index ? index.getX(t * 3 + 2) : t * 3 + 2
       a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1); c.fromBufferAttribute(pos, i2)
+      if (moved) { a.applyMatrix4(mw); b.applyMatrix4(mw); c.applyMatrix4(mw) }
       const cx = (a.x + b.x + c.x) / 3, cy = (a.y + b.y + c.y) / 3, cz = (a.z + b.z + c.z) / 3
       // a big triangle (a rock face, a cliff cap) can span the road with its
       // centre off to one side: test its corners and edge midpoints as well
@@ -135,14 +170,31 @@ export function carveRoads(root: THREE.Object3D, circuit: Circuit, world: World)
             const x = a.x * wa + b.x * wb + c.x * wc, y = a.y * wa + b.y * wb + c.y * wc, z = a.z * wa + b.z * wb + c.z * wc
             if (nearRoad(x, z) && inLane(x, y, z)) { bad = true; break scan }
           }
+          // and along its three edges, half a metre apart: a long thin sliver (a slab's lip,
+          // a rail's underside) can cross a lane between the grid points above
+          if (!bad) edges: for (const [p, q] of [[a, b], [b, c], [c, a]] as const) {
+            const L = p.distanceTo(q), M = Math.min(200, Math.ceil(L / 0.5))
+            for (let s = 0; s <= M; s++) {
+              const f = s / M, x = p.x + (q.x - p.x) * f, y = p.y + (q.y - p.y) * f, z = p.z + (q.z - p.z) * f
+              if (nearRoad(x, z) && inLane(x, y, z)) { bad = true; break edges }
+            }
+          }
         }
       }
       if (bad) {
         cut++
-        if (!index) for (const v of [i1, i2]) pos.setXYZ(v, a.x, a.y, a.z)
+        if (moved) continue
+        if (!index) { const ox = pos.getX(i0), oy = pos.getY(i0), oz = pos.getZ(i0); for (const v of [i1, i2]) pos.setXYZ(v, ox, oy, oz) }
       } else if (index) keep.push(i0, i1, i2)
     }
     if (!cut) continue
+    if (moved) {
+      // a placed model's geometry may be shared with others (a loaded prop, a
+      // car): never cut it, take the whole thing away when it stands in the lane
+      if (cut / n > 0.2 || cut > 40) m.visible = false
+      ;((globalThis as { __carvedMoved?: string[] }).__carvedMoved ??= []).push(`${m.visible ? 'kept' : 'hid'} ${m.name || m.parent?.name || '?'} ${cut}/${n} @${m.matrixWorld.elements[12]!.toFixed(0)},${m.matrixWorld.elements[14]!.toFixed(0)}`)
+      continue
+    }
     tris += cut
     if (index) g.setIndex(keep)
     else pos.needsUpdate = true

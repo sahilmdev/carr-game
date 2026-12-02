@@ -7,7 +7,7 @@ import { mountainRing } from '../art/terrain'
 import type { BuildKit, TrackDef, TrackPoint } from '../types'
 import type { Circuit } from '../Circuit'
 import type { Solid } from '../World'
-import { arrows, crates, drift, gantry, glow, mist, stands } from './parts'
+import { arrows, crates, gantry, glow, mist, petals, stands } from './parts'
 
 /*
  * Blossom Pass, as a pilgrimage up the mountain at sunset. Leave the lakeside
@@ -91,6 +91,8 @@ const POINTS: TrackPoint[] = [
 
 export const blossom: TrackDef = {
   id: 'blossom',
+  biome: 'temperate',
+  roadside: { skip: true },
   // the drift mountain: drifts linked hairpin to hairpin build a bigger and bigger boost
   driftChain: 0.4,
   name: 'Blossom Pass',
@@ -106,7 +108,7 @@ export const blossom: TrackDef = {
   water: { deep: 0x1a3a4a, shallow: 0x5a8a8a, foam: 0xf4e8ec, waves: 0.4 },
   rails: 'wood',
   road: { lines: 'circuit', kerbColors: [0xb8261c, 0xe8e2d8], grime: 0x6a5a50, tone: 0xffffff, lift: 0.26 },
-  terrain: { layers: ['grass', 'forest_floor', 'rock_pitted_mossy', 'aerial_sand'], tile: [24, 10, 18, 26], tints: [0xa4d070, 0xe4c0c0, 0xcac0c0, 0xe0c8b8] },
+  terrain: { layers: ['grass', 'forest_floor', 'rock_pitted_mossy', 'aerial_sand'], tile: [24, 10, 18, 26], tints: [0xc4bc8a, 0xf6b4c8, 0xcabcc0, 0xe8c4c4] },
   look: {
     tod: 'sunset', fog: [0.92, 0.6, 0.54], fogDensity: 0.0008, fogBase: 30, fogFall: 0.009, sunGlow: 1,
     exposure: 1.22, sun: 1.3, hemi: 1.3, bloom: 0.3, shafts: 0.7, grade: [1.1, 1.08, 0.008, 0, 0.012, 1.04, 0.98, 0.96, 0.34],
@@ -154,13 +156,14 @@ export const blossom: TrackDef = {
   },
   splat(x, z, h, slope, roadDist, mix, tint) {
     const rock = smooth(0.6, 1.05, slope)
-    const petals = smooth(0.48, 0.62, fbm2(x * 0.02 + 9, z * 0.02))
+    // a carpet of fallen petals over most of the ground, thinning in patches
+    const petals = 0.55 + 0.45 * smooth(0.3, 0.5, fbm2(x * 0.02 + 9, z * 0.02))
     const shore = 1 - smooth(SEA + 1, SEA + 4, h)
     mix[0] = (1 - rock) * (1 - petals * 0.6) * (1 - shore)
     mix[1] = (1 - rock) * petals
     mix[2] = rock
     mix[3] = Math.max(shore, smooth(8, 3, roadDist) * 0.7)
-    tint.setRGB(1, 1, 1).lerp(new THREE.Color(1, 0.8, 0.86), petals * 0.5)
+    tint.setRGB(1, 1, 1).lerp(new THREE.Color(1, 0.78, 0.86), petals * 0.7)
   },
   surfaceAt: () => 'grass',
   async build(k) {
@@ -175,8 +178,9 @@ export const blossom: TrackDef = {
     // cherry blossom everywhere: thick along the road and all over the hills round it
     forest(k, 'cherry', d.spots(560, 5, 28, { clear: 4.5, test: land }), { scale: [0.9, 1.4], tints: pinks })
     forest(k, 'cherry', d.spots(900, 24, 260, { clear: 8, test: land }), { scale: [1, 1.7], solid: 0, tints: pinks })
-    forest(k, 'pine', d.spots(120, 60, 340, { clear: 30, test: land }), { scale: [0.8, 1.2], solid: 0, tints: [0xc8d0c0, 0xb8c4b0] })
-    grass(k, { density: 4, reach: 26, height: [0.4, 0.85], colors: [0x90b458, 0xa0bc64, 0x84a850, 0xb4c470], test: land })
+    // (pink blossom on the far hills too: no green pines)
+    forest(k, 'cherry', d.spots(120, 60, 340, { clear: 30, test: land }), { scale: [1, 1.6], solid: 0, tints: pinks })
+    grass(k, { density: 4, reach: 26, height: [0.4, 0.85], colors: [0xe8a8bc, 0xd8b0b8, 0xf0c0cc, 0xb8b890], test: land })
     const flat = (x: number, z: number, y: number) => {
       const e = 3, gx = w.terrainAt(x + e, z) - w.terrainAt(x - e, z), gz = w.terrainAt(x, z + e) - w.terrainAt(x, z - e)
       return Math.hypot(gx, gz) / (2 * e) < 0.35 && y > SEA + 2
@@ -196,12 +200,12 @@ export const blossom: TrackDef = {
     driftGate(k, c.branches[2]!)
 
     mist(k, d.spots(26, 60, 300, { clear: 40 }).map((s) => s.setY(s.y + 8)), [90, 170], 0xffd8c8, 0.16)
-    const petals = drift(k, 520, 0xffc4d8, 0.42, 2.2)
-    const pm = petals.material as THREE.PointsMaterial
+    const fallPetals = petals(k, 900, [0xffd0de, 0xffb8cc, 0xfff0f4, 0xf8a8c0])
     const base = blossom.look.fogDensity
     k.onFrame((f) => {
       const up = (f.lap - 1) / Math.max(1, f.totalLaps - 1)
-      pm.size = 0.42 + up * 0.4
+      // the wind picks up: more petals in the air
+      fallPetals.amount = 0.5 + up * 0.5
       const lit = f.lap >= 2 ? 2.2 + up * 2.2 : 0.6
       flame.color.setRGB(1.6 * lit * 0.6, 0.86 * lit * 0.6, 0.32 * lit * 0.6)
       w.wind.x = f.lap >= 2 ? Math.sin(f.time * 0.3) * (1.5 + up * 2) : 0
@@ -286,20 +290,7 @@ function temple(k: BuildKit): void {
 /** The lakeside village: dark timber houses with tiled roofs, a jetty and boats. */
 function village(k: BuildKit): void {
   const { world: w, d } = k
-  const wood = new Mesher(), roofs = new Mesher()
-  let n = 0
-  for (let t = 0; t < 600 && n < 22; t++) {
-    const x = -200 + d.rand() * 520, z = 100 + d.rand() * 160, y = w.terrainAt(x, z)
-    if (y < SEA + 2 || d.roadGap(x, z) < 10 || w.blocked(x, z, 8)) continue
-    const yaw = d.rand() * 0.6 - 0.3 + (z > 170 ? Math.PI : 0), wd = 9 + d.rand() * 4, dp = 7 + d.rand() * 2
-    wood.box(wd, 4.4, dp, x, y + 1.8, z, [0x4a3020, 0x3a2618, 0x5a3a24][n % 3]!, yaw)
-    wood.box(wd - 1, 2.6, 0.1, x + Math.sin(yaw) * (dp / 2 + 0.05), y + 1.9, z + Math.cos(yaw) * (dp / 2 + 0.05), 0xe8dcc0, yaw)
-    roofs.add(new THREE.ConeGeometry(0.7071, 1, 4, 1), trs(x, y + 5.2, z, yaw + Math.PI / 4, new THREE.Vector3(wd * 1.25 * Math.SQRT2, 2.6, dp * 1.3 * Math.SQRT2)), 0x2e3238)
-    w.addBox(x, z, wd / 2 + 0.3, dp / 2 + 0.3, yaw)
-    n++
-  }
-  place(k, wood, surface('wood'))
-  place(k, roofs, surface('stone', { rough: 0.6 }))
+  // (no houses: the timber houses by the lake were taken out on request)
   const boats: THREE.Matrix4[] = []
   for (let q = 0; q < 30 && boats.length < 8; q++) {
     const x = -150 + d.rand() * 220, z = 230 + d.rand() * 120

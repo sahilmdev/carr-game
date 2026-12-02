@@ -75,26 +75,24 @@ const POINTS: TrackPoint[] = [
   [131, 9, 600],
   [178, 14, 500, { items: true }],
   [205, 18, 410],
-  [222, 22, 340],
-  [226, 24, 304],
+  [224, 22, 352],
   // 9: first hairpin, then the second leg back south
-  // (the hairpins are opened out: tighter than the road is wide, it folded over itself)
-  [228, 25, 268, { w: 20 }],
-  [254, 26, 240, { bank: 4, w: 20 }],
-  [280, 28, 268, { w: 20 }],
-  [282, 29, 304],
-  [282, 32, 370],
-  [278, 35, 424],
+  // (wide, round and nearly flat: a tight, banked one folded its inside edge into a step)
+  [228, 24, 312, { w: 20, bank: 0.8 }],
+  [262, 26, 278, { bank: 0.8, w: 20 }],
+  [296, 28, 312, { w: 20, bank: 0.8 }],
+  [298, 31, 370],
+  [296, 35, 424],
   // 15: second hairpin, then the long third leg north
-  [280, 36, 468, { w: 20 }],
-  [306, 37, 494, { bank: 4, w: 20 }],
-  [332, 39, 468, { w: 20 }],
-  [334, 40, 424],
-  [330, 44, 360, { pad: 0 }],
-  [326, 48, 280],
+  [296, 36, 468, { w: 20, bank: 0.8 }],
+  [330, 37.5, 502, { bank: 0.8, w: 20 }],
+  [364, 39, 468, { w: 20, bank: 0.8 }],
+  [366, 40, 424],
+  [360, 44, 360, { pad: 0 }],
+  [344, 48, 280],
   [300, 52, 200],
   [250, 56, 120],
-  [205, 59, 60], // 19: the service bridge leaves here
+  [205, 59, 60], // 21: the service bridge leaves here
   // 24: onto the dam crest, across the top of the arch
   [182, CREST, 6, { rail: 'LR' }],
   [120, CREST, crestZ(120), { raised: true, rail: 'LR' }],
@@ -141,19 +139,21 @@ const POINTS: TrackPoint[] = [
 
 /** Inside each hairpin, between its two legs: cut down to just under the road. */
 const HAIRPINS = [
-  { x: 254, z: 288, rx: 22, rz: 40, y: 24 },
-  { x: 306, z: 452, rx: 22, rz: 40, y: 35 },
+  { x: 262, z: 334, rx: 30, rz: 48, y: 24 },
+  { x: 330, z: 450, rx: 30, rz: 48, y: 35 },
 ]
 
 export const dam: TrackDef = {
   id: 'dam',
+  biome: 'temperate',
+  roadside: { skip: true },
   name: 'The Great Dam',
   news: ['THE GATES ARE OPEN - FLOOD CHANNEL OPEN', 'FULL FLOOD - THE LOW ROAD IS UNDER'],
-  weather: ['rain', 'fog'],
+  weather: ['fog'],
   ambience: 'canyon',
   width: 18,
   bank: 2.6,
-  shoulder: 26,
+  shoulder: 40,
   accent: 0x7fb0c8,
   sea: SEA,
   water: { deep: 0x1c3a40, shallow: 0x5a8a7a, foam: 0xeef4f0, waves: 0.6 },
@@ -171,18 +171,21 @@ export const dam: TrackDef = {
     {
       // the old service bridge across the face of the dam: narrow, no rails, a
       // long way down. Straighter than the crest, with boost strips.
-      name: 'Service bridge', from: 23, to: 31, odds: 0.4,
+      name: 'Service bridge', from: 21, to: 29, odds: 0.4,
       points: [
         [150, 52, 22, { raised: true, w: 11, deck: 'steel' }],
         [60, 50, 16, { raised: true, w: 11, deck: 'steel', pad: 0 }],
-        [-60, 50, 16, { raised: true, w: 11, deck: 'steel', pad: 0 }],
+        // one boost strip only: a second one here sent you into the merge bend too fast to hold it
+        [-60, 50, 16, { raised: true, w: 11, deck: 'steel' }],
         [-150, 52, 24, { raised: true, w: 11, deck: 'steel' }],
-        [-186, 56, 50, { w: 12 }],
+        // a rail round the outside of the merge bend (a right-hander), for anyone arriving on nitro
+        [-186, 56, 50, { w: 16, rail: 'L' }],
+        [-199, 57.5, 74, { w: 16, rail: 'L' }],
       ],
     },
     {
       // the flood channel: shut on the first lap, a wet shortcut after
-      name: 'Flood channel', from: 47, to: 52, odds: 0,
+      name: 'Flood channel', from: 45, to: 50, odds: 0,
       points: [
         [-92, 2.4, 712, { w: 15 }],
         [-94, 2.4, 780, { w: 15 }],
@@ -230,10 +233,12 @@ export const dam: TrackDef = {
     buildServiceBridge(k, service)
 
     // ── the gorge: pine forest on the rims, oaks on the floor, rock faces
-    const rim = (_x: number, _z: number, y: number) => y > 34
+    // (inside the ring of mountains: past it, trees stood out of the rock faces)
+    const valley = (x: number, z: number) => Math.hypot(x, z - 450) < 1080
+    const rim = (x: number, z: number, y: number) => y > 34 && valley(x, z)
     forest(k, 'pine', d.spots(320, 10, 160, { clear: 9, test: rim }), { scale: [0.8, 1.35], tints: [0xc8d8b8, 0xb8cca8, 0xd4dcc0] })
     forest(k, 'pine', d.spots(260, 120, 420, { clear: 30, test: rim }), { scale: [0.9, 1.4], solid: 0, tints: [0xc0d0b0] })
-    forest(k, 'oak', d.spots(110, 8, 60, { clear: 8, test: (_x, _z, y) => y > 3 && y < 30 }), { scale: [0.6, 1], tints: [0xc8dca0, 0xb8cc90] })
+    forest(k, 'oak', d.spots(110, 8, 60, { clear: 8, test: (x, z, y) => y > 3 && y < 30 && valley(x, z) }), { scale: [0.6, 1], tints: [0xc8dca0, 0xb8cc90] })
     grass(k, { density: 2.4, reach: 22, height: [0.4, 0.9], colors: [0x8aa060, 0x7a9450, 0x9cac6c], test: (_x, _z, y) => y > 3 })
     // rocks only where the ground is gentle enough to hold them: on a cliff
     // face they hang in the air
@@ -389,38 +394,23 @@ function buildDam(k: BuildKit): void {
   d.prop('ocean_buoy', Array.from({ length: 14 }, (_, q) => trs(-105 + q * 15, LAKE, -70, 0, 1.2)))
 }
 
-/** The valley town: brick fronts on both streets, lamps, the river bridge. */
+/** The valley at the start: woods along both roads (no buildings), lamps, the river bridge. */
 function buildTown(k: BuildKit): void {
   const { circuit: c, world: w, d } = k
-  const kinds = [{ name: 'bk:apartment_a', w: 12, d: 9 }, { name: 'bk:apartment_b', w: 9, d: 9 }, { name: 'bk:factory_a', w: 15, d: 9 }] as const
-  const fronts: { x: number; z: number; r: number }[] = []
-  const fm = new Map<string, THREE.Matrix4[]>()
   const inTown = (i: number) => c.samples[i]!.z > 840
-  for (let i = 0; i < c.count; i += 5) {
+  const near: THREE.Vector3[] = [], back: THREE.Vector3[] = []
+  for (let i = 0; i < c.count; i += 3) {
     if (!inTown(i) || c.raised[i]) continue
-    for (const side of [-1, 1]) {
-      const kd = kinds[Math.floor(d.rand() * kinds.length)]!, s = 1.2 + d.rand() * 0.25
-      const p = c.samples[i]!, r = c.rights[i]!
-      const off = side * (c.widths[i]! / 2 + 9 + kd.d * s / 2)
-      const x = p.x + r.x * off, z = p.z + r.z * off, rad = Math.hypot(kd.w, kd.d) * s / 2
-      if (Math.abs(x - xr(z)) < 34 || d.roadGap(x, z) < rad + 4 || fronts.some((f) => Math.hypot(f.x - x, f.z - z) < f.r + rad + 1.5)) continue
-      fronts.push({ x, z, r: rad })
-      const yaw = Math.atan2(-side * r.x, -side * r.z)
-      const list = fm.get(kd.name) ?? []
-      // stand on the lowest ground under the footprint, so no corner hangs in
-      // the air where the bank falls away to the river
-      let low = w.terrainAt(x, z)
-      const ca = Math.cos(yaw), sa = Math.sin(yaw), hw = kd.w * s / 2, hd = kd.d * s / 2
-      for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
-        low = Math.min(low, w.terrainAt(x + u * hw * ca + v * hd * sa, z - u * hw * sa + v * hd * ca))
-      }
-      // (they stood 2.4 m up and floated: the models' bases sit a little above their origin)
-      list.push(trs(x, low - 0.9, z, yaw, s))
-      fm.set(kd.name, list)
-      w.addBox(x, z, kd.w * s / 2, kd.d * s / 2, yaw)
+    const p = c.samples[i]!, r = c.rights[i]!
+    for (const side of [-1, 1]) for (let q = 0; q < 3; q++) {
+      const off = side * (c.widths[i]! / 2 + 7 + q * 8 + d.rand() * 5)
+      const x = p.x + r.x * off + (d.rand() - 0.5) * 4, z = p.z + r.z * off + (d.rand() - 0.5) * 4
+      if (Math.abs(x - xr(z)) < 30 || d.roadGap(x, z) < 6 || w.blocked(x, z, 2)) continue
+      ;(q < 2 ? near : back).push(new THREE.Vector3(x, w.terrainAt(x, z), z))
     }
   }
-  for (const [name, mats] of fm) d.prop(name as 'bk:apartment_a', mats, 0, undefined, 700)
+  forest(k, 'oak', near, { scale: [0.75, 1.15], tints: [0xc8dca0, 0xb8cc90, 0xd0e0a8] })
+  forest(k, 'pine', back, { scale: [0.9, 1.3], solid: 0, tints: [0xc8d8b8, 0xb8cca8] })
   // street lamps along the town roads
   const lamps: THREE.Matrix4[] = []
   for (let i = 0; i < c.count; i += 14) {

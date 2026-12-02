@@ -20,7 +20,7 @@ import { arrows, crates, drift, edgeLights, gantry, glow, mist, movingDeck, road
  * over the breakwater shove you sideways and the drawbridge opens more often.
  */
 
-const S = 1.42
+const S = 1.5
 const SEA = 0
 const HEAD = { x: 180, z: -620, r: 200 }
 const ISLE = { x: 350, z: 90, r: 150 }
@@ -82,6 +82,7 @@ const POINTS: TrackPoint[] = [
 
 export const storm: TrackDef = {
   id: 'storm',
+  biome: 'temperate',
   name: 'Storm Coast',
   news: ['THE STORM IS COMING', 'FULL STORM'],
   ambience: 'coast',
@@ -94,16 +95,18 @@ export const storm: TrackDef = {
   far: 0x3a4650,
   farY: -14,
   rails: 'steel',
-  road: { lines: 'circuit', kerbColors: [0xf4f4f0, 0xc8302a], grime: 0x3a3e40, edgeLine: 0xf0f0ec, tone: 1.32, sheen: 0.5, lift: 0.55 },
+  road: { lines: 'circuit', kerbColors: [0xf4f4f0, 0xc8302a], grime: 0x3a3e40, edgeLine: 0xf0f0ec, tone: 1.05, sheen: 0.5, lift: 0.08 },
   terrain: { layers: ['grass', 'rock_pitted_mossy', 'coast_sand_01', 'brown_mud_leaves_01'], tile: [22, 16, 14, 12], tints: [0x9ab07a, 0x9a9ea0, 0xc8c0ae, 0x7a7a62] },
   look: {
     // a storm sky with a break in it: slate cloud overhead, a burning band of
     // low sun under it on the horizon, hard warm light raking across the
     // headland and long shadows (it was flat grey, lit evenly from everywhere)
     // (lap 1 is lighter now, a bright break in the cloud; the rain laps close it in)
-    tod: 'sunset', generatedSky: true, top: [0.3, 0.4, 0.52], horizon: [0.96, 0.72, 0.5], mix: 0.85, stars: 0,
-    fog: [0.62, 0.66, 0.72], fogDensity: 0.0007, fogBase: 30, fogFall: 0.012, sunGlow: 0.75,
-    exposure: 1.2, sun: 1.4, hemi: 1.25, bloom: 0.42, shafts: 0.5, wet: 0.35, headlights: 0.6, env: 1,
+    // a real thunderstorm: the whole sky one pale, heavy grey with a violet
+    // cast, the light flat and cold under it, lightning cracking across it
+    tod: 'sunset', generatedSky: true, top: [0.58, 0.56, 0.68], horizon: [0.8, 0.78, 0.88], mix: 0.9, stars: 0,
+    fog: [0.7, 0.68, 0.78], fogDensity: 0.0008, fogBase: 30, fogFall: 0.012, sunGlow: 0.15,
+    exposure: 1.2, sun: 0.95, hemi: 1.4, bloom: 0.42, shafts: 0.12, wet: 0.35, headlights: 0.6, env: 1,
     grade: [1.06, 1.16, 0.016, 0.01, 0.0, 1.04, 0.98, 0.95, 0.4],
   },
   points: POINTS,
@@ -198,7 +201,9 @@ function village(k: BuildKit): void {
   const shutter = [0x2a5a7a, 0x8a2a2a, 0x3a6a4a, 0x2a3a5a, 0x6a4a2a]
   // a point on the house, from its own axes: across (x), up (y), along its depth (z)
   let n = 0
-  for (let t = 0; t < 800 && n < 26; t++) {
+  // (no cottages any more: the start runs along an open quay)
+  const HOUSES = 0
+  for (let t = 0; t < 800 && n < HOUSES; t++) {
     const x = (-200 + d.rand() * 220) * S, z = (-60 + d.rand() * 320) * S, y = w.terrainAt(x, z)
     if (y < SEA + 3 || d.roadGap(x, z) < 12 || w.blocked(x, z, 9)) continue
     const yaw = Math.round(d.rand() * 4) * (Math.PI / 2) + (d.rand() - 0.5) * 0.2
@@ -242,12 +247,14 @@ function village(k: BuildKit): void {
     w.addBox(x, z, W / 2 + 0.5, D / 2 + 0.5, yaw)
     n++
   }
-  place(k, stone, surface('stone'))
-  place(k, walls, surface('plaster'))
-  place(k, roofs, surface('stone', { rough: 0.55 }))
-  place(k, trim, surface('paint', { rough: 0.6 }))
-  d.instanced(new THREE.PlaneGeometry(1, 1), glow(1.5, 0.95, 0.42), lit, false)
-  d.instanced(new THREE.SphereGeometry(1, 8, 6), glow(4, 3.2, 1.8), lamps, false)
+  if (n) {
+    place(k, stone, surface('stone'))
+    place(k, walls, surface('plaster'))
+    place(k, roofs, surface('stone', { rough: 0.55 }))
+    place(k, trim, surface('paint', { rough: 0.6 }))
+    d.instanced(new THREE.PlaneGeometry(1, 1), glow(1.5, 0.95, 0.42), lit, false)
+    d.instanced(new THREE.SphereGeometry(1, 8, 6), glow(4, 3.2, 1.8), lamps, false)
+  }
   // the quay wall and boats riding in the harbour
   const quay = new Mesher()
   for (let z = -60; z < 120; z += 6) quay.box(3, 4, 6.2, (coastX(z) - 8) * S, 1, z * S, 0x7a7c7e)
@@ -268,7 +275,8 @@ function surfRocks(k: BuildKit): void {
   for (let q = 0; q < 300 && stacks.length < 26; q++) {
     const x = (-100 + d.rand() * 600) * S, z = (-800 + d.rand() * 1150) * S, y = w.terrainAt(x, z)
     if (y > -1 || y < -10 || d.roadGap(x, z) < 26) continue
-    stacks.push(trs(x, y, z, d.rand() * 6, 4 + d.rand() * 7))
+    // the coast-rocks model is a 60 m spread of flat rocks: keep it at real size
+    stacks.push(trs(x, y, z, d.rand() * 6, 0.3 + d.rand() * 0.25))
   }
   d.prop('bk:coast_rocks_01', stacks, 0, new THREE.Color(0.55, 0.58, 0.6))
 }
@@ -505,32 +513,32 @@ function breakwater(k: BuildKit): (u: number, t: number, dt: number) => void {
  */
 function lightning(k: BuildKit): (lap: number, last: boolean, dt: number) => void {
   const { d, root } = k
-  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 4.4, 5), toneMapped: false, transparent: true, opacity: 1, depthWrite: false, fog: false })
+  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4.4, 4.1, 5.6), toneMapped: false, transparent: true, opacity: 1, depthWrite: false, fog: false })
   const bolt = new THREE.Group()
   bolt.visible = false
   root.add(bolt)
-  const glowSky = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: 0xc8d8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }))
-  glowSky.scale.setScalar(900)
+  const glowSky = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: 0xc8b8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }))
+  glowSky.scale.setScalar(1300)
   root.add(glowSky)
-  let wait = 4, life = 0, rumble = -1, rumbleVol = 0
+  let wait = 2.5, life = 0, rumble = -1, rumbleVol = 0
   const strike = (): void => {
     while (bolt.children.length) bolt.remove(bolt.children[0]!)
     // out at sea, east of the coast
-    const x = (420 + d.rand() * 500) * S, z = (-700 + d.rand() * 1000) * S
+    const x = (300 + d.rand() * 520) * S, z = (-700 + d.rand() * 1000) * S
     let p = new THREE.Vector3(x, 420, z)
     const m = new Mesher()
     while (p.y > 0) {
       const q = p.clone().add(new THREE.Vector3((d.rand() - 0.5) * 40, -30 - d.rand() * 30, (d.rand() - 0.5) * 40))
       q.y = Math.max(0, q.y)
-      m.bar(p, q, 1.1, 0xffffff, 4)
-      if (d.rand() < 0.3) m.bar(q, q.clone().add(new THREE.Vector3((d.rand() - 0.5) * 60, -40, (d.rand() - 0.5) * 60)), 0.6, 0xffffff, 3)
+      m.bar(p, q, 1.8, 0xffffff, 4)
+      if (d.rand() < 0.45) m.bar(q, q.clone().add(new THREE.Vector3((d.rand() - 0.5) * 70, -50, (d.rand() - 0.5) * 70)), 0.9, 0xffffff, 3)
       p = q
     }
     bolt.add(new THREE.Mesh(m.build(), mat))
     bolt.visible = true
     glowSky.position.set(x, 260, z)
-    life = 0.35
-    k.flash(0.8, 0.86, 1, 0.75)
+    life = 0.45
+    k.flash(0.9, 0.86, 1, 1)
     // the thunder follows the flash, later and softer the further off it struck
     rumble = 0.35 + d.rand() * 1.4
     rumbleVol = 1 - rumble * 0.3
@@ -544,11 +552,13 @@ function lightning(k: BuildKit): (lap: number, last: boolean, dt: number) => voi
       glowSky.material.opacity = Math.max(0, life) * 1.6
       if (life <= 0) { bolt.visible = false; glowSky.material.opacity = 0 }
     }
-    if (lap < 2) return
+    // lightning from the first lap, closer together every lap; now and
+    // then a second strike straight after the first
     wait -= dt
     if (wait <= 0) {
       strike()
-      wait = last ? 2.5 + d.rand() * 3.5 : 7 + d.rand() * 7
+      wait = last ? 1.6 + d.rand() * 2.4 : lap >= 2 ? 3.5 + d.rand() * 4 : 5.5 + d.rand() * 5
+      if (d.rand() < 0.3) wait = 0.5 + d.rand() * 0.4
     }
   }
 }

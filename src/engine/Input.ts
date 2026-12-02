@@ -7,6 +7,8 @@ export interface InputState {
   readonly nitro?: boolean
   /** Use the held item (E / Q / touch). */
   readonly item?: boolean
+  /** Drift (Space): steer while holding it to slide; let go for a boost. */
+  readonly drift?: boolean
 }
 
 /** Keyboard + touch input, polled once per frame by the game loop. */
@@ -48,7 +50,8 @@ export class InputManager {
   get(): InputState {
     return {
       accelerate: !!(this.keys['ArrowUp'] || this.keys['KeyW'] || this.touchAccelerate),
-      brake: !!(this.keys['Space'] || this.keys['ArrowDown'] || this.keys['KeyS'] || this.touchBrake),
+      brake: !!(this.keys['ArrowDown'] || this.keys['KeyS'] || this.touchBrake),
+      drift: !!this.keys['Space'],
       left: !!(this.keys['ArrowLeft'] || this.keys['KeyA'] || this.touchLeft),
       right: !!(this.keys['ArrowRight'] || this.keys['KeyD'] || this.touchRight),
       nitro: !!(this.keys['ShiftLeft'] || this.keys['ShiftRight'] || this.keys['KeyN'] || this.touchNitro),

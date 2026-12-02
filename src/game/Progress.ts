@@ -34,10 +34,25 @@ export const PAINTS: Paint[] = [
   { id: 'crimson', name: 'Crimson', hex: 0xe0142a },
   { id: 'midnight', name: 'Midnight', hex: 0x18318f },
   { id: 'arctic', name: 'Arctic', hex: 0xdfe5ec },
-  { id: 'toxic', name: 'Toxic', hex: 0x4fdc1e, unlock: 'cool' },
-  { id: 'neon', name: 'Neon', hex: 0xff2a9d, unlock: 'rings' },
-  { id: 'gold', name: 'Gold', hex: 0xd4a017, unlock: 'gold' },
+  { id: 'toxic', name: 'Toxic', hex: 0x4fdc1e, unlock: 'race' },
+  { id: 'neon', name: 'Neon', hex: 0xff2a9d, unlock: 'hard' },
+  { id: 'gold', name: 'Gold', hex: 0xd4a017, unlock: 'cup' },
 ]
+
+/** What earns a colour in the kart races. */
+export const KART_GOALS: { id: string; label: string }[] = [
+  { id: 'race', label: 'Win any race (unlocks Toxic)' },
+  { id: 'hard', label: 'Win a race on Hard (unlocks Neon)' },
+  { id: 'cup', label: 'Win a cup gold trophy (unlocks Gold)' },
+]
+
+/** Marks what a kart race or cup achieved; returns the paints it unlocked for the first time. */
+export function scoreKart(won: { race?: boolean; hard?: boolean; cup?: boolean }): Paint[] {
+  const done = doneChallenges(), before = new Set(done)
+  for (const g of KART_GOALS) if (won[g.id as 'race' | 'hard' | 'cup']) done.add(g.id)
+  write(DONE_KEY, [...done])
+  return PAINTS.filter((p) => p.unlock && done.has(p.unlock) && !before.has(p.unlock))
+}
 
 export interface BoardEntry { ms: number; medal: string | null; paint: string; date: string }
 

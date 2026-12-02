@@ -5,14 +5,14 @@ import { Mesher, place, surface } from '../art/arch'
 import { mountainRing } from '../art/terrain'
 import type { Zone } from '../World'
 import type { BuildKit, TrackDef, TrackPoint } from '../types'
-import { arrows, crates, drift, gantry, mist, puddleMaterial, roadWater } from './parts'
+import { arrows, crates, gantry, mist, puddleMaterial, roadWater } from './parts'
 
 /*
  * Desert Run: the desert is taking the road back. Off the old fuel stop and
  * down the expressway between the dunes, straight over the big dune (a blind
  * crest and a leap), then the old highway half buried in sand or the paved
  * bypass round it. Through the oasis on its wooden bridges, then the ridge
- * road in the crosswind, or down the dry riverbed.
+ * road, or down the dry riverbed.
  *
  * Every lap the sand drifts further over the corners (follow a rival's tyre
  * tracks: they've cleared it for a moment). The dust storm you can see on the
@@ -61,17 +61,21 @@ const POINTS: TrackPoint[] = [
 
 export const desert: TrackDef = {
   id: 'desert',
+  biome: 'arid',
   name: 'Desert Run',
   news: ['THE SAND IS DRIFTING IN', 'THE STORM HITS - FLASH FLOOD'],
   ambience: 'desert',
+  // no swinging red barriers in a desert
+  booms: false,
   width: 18,
   bank: 2.4,
   shoulder: 26,
   accent: 0xf0a040,
   far: 0xd8a870,
-  farY: 0,
+  // below the dry riverbed: at zero the plain lay over that road like a sheet of sand
+  farY: -14,
   rails: 'steel',
-  road: { lines: 'highway', grime: 0xc8a070, tone: 1.02, edgeLine: 0xf2e6c8, lift: 0.12 },
+  road: { lines: 'highway', grime: 0xc8a070, tone: 0.92, edgeLine: 0xf2e6c8, lift: 0.03 },
   terrain: { layers: ['aerial_sand', 'coast_sand_01', 'mud_cracked_dry_03', 'grass'], tile: [30, 16, 14, 14], tints: [0xf0c890, 0xe8c08a, 0xc89a6a, 0x8aa858] },
   look: {
     tod: 'midday', generatedSky: true, top: [0.32, 0.52, 0.86], horizon: [0.98, 0.84, 0.64], mix: 0.75,
@@ -96,9 +100,9 @@ export const desert: TrackDef = {
       // last lap, when the flood comes down it
       name: 'Dry riverbed', from: 18, to: 22, odds: 0.45,
       points: [
-        P(RIVER.x + 20, -3, -60, { deck: 'dirt' }),
-        P(RIVER.x - 6, -4, 110, { deck: 'dirt', pad: 0 }),
-        P(RIVER.x + 4, -3, 290, { deck: 'dirt' }),
+        P(RIVER.x + 20, -3, -60),
+        P(RIVER.x - 6, -4, 110, { pad: 0 }),
+        P(RIVER.x + 4, -3, 290),
       ],
     },
   ],
@@ -137,20 +141,12 @@ export const desert: TrackDef = {
     gantry(k, 'Desert Run', '#f0a040')
     arrows(k, 0xf0a040)
     mountainRing(root, 150, 150, { inner: 1500, outer: 3200, height: 300, rock: 0xb87a50, seed: 41 })
-    fuelStop(k)
+    // (no fuel stop: the petrol pump by the line is gone)
     oasis(k)
     const sand = sandDrifts(k)
     const flood = flashFlood(k, c.branches[1]!)
     const storm = dustStorm(k)
-    // the crosswind on the ridge road: it pushes you towards the drop
-    const wind: Zone[] = []
-    for (let i = 0; i < c.count; i += 10) {
-      const p = c.samples[i]!
-      if (p.x > -310 || p.z < -90 || p.z > 300) continue
-      const z: Zone = { x: p.x, z: p.z, r: 14, y0: p.y - 3, y1: p.y + 12, vx: 4, vz: 0, air: true, on: true }
-      w.zones.push(z)
-      wind.push(z)
-    }
+    const blowing = blowingSand(k)
     // rocks and scrub
     const tan = new THREE.Color(0.95, 0.75, 0.55)
     d.prop('bk:namaqualand_boulder_03', d.spots(26, 10, 90, { clear: 10 }).map((s) => trs(s.x, s.y - 0.5, s.z, d.rand() * 6, 1.5 + d.rand() * 2.5)), 1, tan)
@@ -158,20 +154,42 @@ export const desert: TrackDef = {
     // desert scrub, low and round (dead trunks standing up read as grave markers)
     d.prop('wild_rooibos_bush', d.spots(140, 6, 90, { clear: 4, test: (_x, _z, y) => y > 1 }).map((s) => trs(s.x, s.y - 0.2, s.z, d.rand() * 6, 1.2 + d.rand() * 1.4)), 0, new THREE.Color(0.95, 0.85, 0.6))
     crates(d, d.spots(8, 2.5, 7, { from: 0.0, to: 0.08, clear: 1.5 }), 0xb8885a)
-    // fine sand blowing low across the ground, not long white streaks
-    const blow = drift(k, 320, 0xe8c898, 0.3, -0.3)
-    const bm = blow.material as THREE.PointsMaterial
     k.onFrame((f) => {
       const u = (f.lap - 1) / Math.max(1, f.totalLaps - 1)
       const last = f.totalLaps > 1 && f.lap >= f.totalLaps
       sand(f, u)
       flood(last, f.dt, f.time)
       storm(f, u, last)
-      for (const z of wind) z.vx = 3 + u * 7 + Math.sin(f.time * 0.6 + z.z * 0.01) * 2
-      bm.opacity = 0.08 + u * 0.3
-      w.wind.x = 1 + u * 4
+      blowing(f, u)
     })
   },
+}
+
+/** Grains of sand streaking past low and fast, thicker every lap (short streaks, never round dots). */
+function blowingSand(k: BuildKit): (f: { dt: number; time: number; camera: THREE.Camera }, u: number) => void {
+  const N = 420, seed = new Float32Array(N * 3), pos = new Float32Array(N * 6)
+  for (let q = 0; q < N; q++) seed.set([Math.random() * 80, Math.random() * 14, Math.random() * 80], q * 3)
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+  const mat = new THREE.LineBasicMaterial({ color: 0xd8c090, transparent: true, opacity: 0, depthWrite: false, fog: false })
+  const lines = new THREE.LineSegments(g, mat)
+  lines.frustumCulled = false
+  k.root.add(lines)
+  return (f, u) => {
+    mat.opacity += (u * 0.6 - mat.opacity) * Math.min(1, f.dt * 0.5)
+    lines.visible = mat.opacity > 0.02
+    if (!lines.visible) return
+    const c = f.camera.position, speed = 26 + u * 26
+    for (let q = 0; q < N; q++) {
+      const o = q * 3, i = q * 6
+      const x = c.x + (((seed[o]! + f.time * speed - c.x) % 80) + 80) % 80 - 40
+      const z = c.z + (((seed[o + 2]! + f.time * speed * 0.35 - c.z) % 80) + 80) % 80 - 40
+      const y = c.y - 4 + seed[o + 1]! + Math.sin(f.time * 2 + q) * 0.4
+      pos[i] = x; pos[i + 1] = y; pos[i + 2] = z
+      pos[i + 3] = x - 1.6 - u; pos[i + 4] = y - 0.05; pos[i + 5] = z - 0.5
+    }
+    g.getAttribute('position').needsUpdate = true
+  }
 }
 
 /** The fuel stop at the start: a canopy over two pumps, a shop and a sign. */
@@ -205,8 +223,6 @@ function oasis(k: BuildKit): void {
     root.add(m)
   }
   const near = (x: number, z: number) => Math.hypot(x - OASIS.x, z - OASIS.z) < OASIS.r * 0.85
-  d.trees('palm', d.spots(70, 8, 70, { clear: 7, test: (x, z) => near(x, z) }), [0.9, 1.5], 0.7)
-  d.trees('palm', d.spots(14, 10, 40, { clear: 8, from: 0.0, to: 0.06 }), [1.0, 1.4], 0.7)
   const reeds = new Mesher()
   for (let q = 0; q < 140; q++) {
     const a = Math.random() * 6.3, rr = OASIS.r * (0.35 + Math.random() * 0.25), x = OASIS.x + Math.cos(a) * rr, z = OASIS.z + Math.sin(a) * rr
@@ -223,27 +239,38 @@ function oasis(k: BuildKit): void {
  */
 function sandDrifts(k: BuildKit): (f: { lap: number; dt: number; racers: { s: number }[] }, u: number) => void {
   const { circuit: c, world: w } = k
-  const drifts: { patch: { x: number; z: number; r: number; surface: 'snow'; on: boolean }; mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; base: number; clear: number; from: number; i: number }[] = []
+  const bed = c.branches[1]!
+  const ridge = (i: number): boolean => { const j = bed.join!; return i > j.from - 10 && i < j.to + 10 }
+  const drifts: { c: typeof c; patch: { x: number; z: number; r: number; surface: 'snow'; on: boolean }; mesh: THREE.Mesh; mat: THREE.MeshStandardMaterial; base: number; clear: number; from: number; i: number }[] = []
   // the sharpest corners, and every so often along the old highway
-  const spots: { i: number; from: number }[] = []
+  const spots: { i: number; from: number; c?: typeof c; size?: number }[] = []
   for (let i = 0; i < c.count; i += 6) {
+    if (ridge(i)) continue
     const bend = Math.abs(c.bends[i] ?? 0)
     const old = c.samples[i]!.x > 400 && c.samples[i]!.z < -50 && c.samples[i]!.z > -270
     if ((bend > 0.012 && !c.raised[i] && !c.gap[i]) || (old && i % 30 === 0)) if (spots.every((s) => Math.abs(s.i - i) > 25)) spots.push({ i, from: old ? 2 : bend > 0.02 ? 2 : 3 })
   }
-  for (const s of spots.slice(0, 18)) {
-    const p = c.samples[s.i]!, r = c.rights[s.i]!
-    const off = ((s.i * 7) % 3 - 1) * c.widths[s.i]! * 0.2
+  spots.length = Math.min(spots.length, 18)
+  // the two roads of the split get the same: three small drifts each, at the same places along them
+  for (const u of [0.28, 0.52, 0.76]) {
+    const j = bed.join!
+    spots.push({ i: Math.round(j.from + (j.to - j.from) * u), from: 2, size: 6 })
+    spots.push({ i: Math.round(bed.count * u), from: 2, c: bed, size: 6 })
+  }
+  for (const s of spots) {
+    const on = s.c ?? c
+    const p = on.samples[s.i]!, r = on.rights[s.i]!
+    const off = s.size ? 2 : ((s.i * 7) % 3 - 1) * c.widths[s.i]! * 0.2
     const patch = { x: p.x + r.x * off, z: p.z + r.z * off, r: 0, surface: 'snow' as const, on: false }
     w.patches.push(patch)
     // sand blown flat across the road, ragged at the edges: you drive over it, not into it
     const mat = puddleMaterial(0xe8c490, 0)
     mat.roughness = 1
     mat.metalness = 0
-    const base = 6 + (s.i % 5)
-    const m = roadWater(k, c, s.i, Math.round(base * 2.2), off, base * 0.9, mat)
+    const base = s.size ?? 6 + (s.i % 5)
+    const m = roadWater(k, on, s.i, Math.round(base * 2.2), off, base * 0.9, mat)
     m.visible = false
-    drifts.push({ patch, mesh: m, mat, base, clear: 0, from: s.from, i: s.i })
+    drifts.push({ c: on, patch, mesh: m, mat, base, clear: 0, from: s.from, i: s.i })
   }
   return (f) => {
     for (const dr of drifts) {
@@ -251,7 +278,7 @@ function sandDrifts(k: BuildKit): (f: { lap: number; dt: number; racers: { s: nu
       const R = dr.base * grow
       // a racer through it just now: a rut cleared, for a moment
       dr.clear = Math.max(0, dr.clear - f.dt)
-      for (const rc of f.racers) if (Math.abs(Math.round(rc.s) - dr.i) <= 2) dr.clear = 1.4
+      if (dr.c === c) for (const rc of f.racers) if (Math.abs(Math.round(rc.s) - dr.i) <= 2) dr.clear = 1.4
       dr.patch.r = R
       dr.patch.on = R > 0.5 && dr.clear <= 0
       dr.mesh.visible = R > 0.5
@@ -304,23 +331,23 @@ function flashFlood(k: BuildKit, bed: { samples: THREE.Vector3[]; count: number;
 }
 
 /**
- * The dust storm: a wall of orange dust on the northern horizon on lap 1,
+ * The dust storm: a wall of pale sand on the northern horizon on lap 1,
  * much closer on lap 2, and on the last lap you're inside it: the air goes
- * thick and orange and you steer by the road's lights and the cars ahead.
+ * thick with sand and you steer by the road's lights and the cars ahead.
  */
-function dustStorm(k: BuildKit): (f: { dt: number; time: number; player: THREE.Vector3 }, u: number, last: boolean) => void {
+function dustStorm(k: BuildKit): (f: { dt: number; time: number; player: THREE.Vector3; camera: THREE.Camera }, u: number, last: boolean) => void {
   const { root, circuit: c } = k
   const tex = canvasTexture(256, 256, (g, W, H) => {
     const gr = g.createLinearGradient(0, 0, 0, H)
-    gr.addColorStop(0, 'rgba(200,120,60,0)')
-    gr.addColorStop(0.25, 'rgba(210,130,70,0.85)')
-    gr.addColorStop(1, 'rgba(190,110,60,1)')
+    gr.addColorStop(0, 'rgba(206,180,132,0)')
+    gr.addColorStop(0.25, 'rgba(212,186,138,0.85)')
+    gr.addColorStop(1, 'rgba(196,168,120,1)')
     g.fillStyle = gr
     g.fillRect(0, 0, W, H)
     for (let q = 0; q < 60; q++) {
       const x = Math.random() * W, y = H * 0.2 + Math.random() * H * 0.3, r = 20 + Math.random() * 40
       const rg = g.createRadialGradient(x, y, 0, x, y, r)
-      rg.addColorStop(0, 'rgba(230,160,90,0.6)'); rg.addColorStop(1, 'rgba(230,160,90,0)')
+      rg.addColorStop(0, 'rgba(228,206,164,0.6)'); rg.addColorStop(1, 'rgba(228,206,164,0)')
       g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2)
     }
   })
@@ -328,7 +355,30 @@ function dustStorm(k: BuildKit): (f: { dt: number; time: number; player: THREE.V
   tex.repeat.set(4, 1)
   const wall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 64, 1, true, Math.PI * 0.6, Math.PI * 0.8), new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, depthWrite: false, fog: false }))
   wall.renderOrder = 3
+  {
+    // the wall thins out to nothing at its two ends, instead of stopping at a straight edge
+    const g = wall.geometry, uv = g.getAttribute('uv'), col = new Float32Array(uv.count * 4)
+    for (let q = 0; q < uv.count; q++) { const u = uv.getX(q); col.set([1, 1, 1, smooth(0, 0.3, u) * smooth(1, 0.7, u)], q * 4) }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 4))
+    ;(wall.material as THREE.MeshBasicMaterial).vertexColors = true
+  }
   root.add(wall)
+  // inside the storm the sky goes too: a shell of dust round the camera
+  const shellMat = new THREE.MeshBasicMaterial({ color: 0xc9b795, transparent: true, opacity: 0, side: THREE.BackSide, depthWrite: false, fog: false })
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(420, 24, 16), shellMat)
+  shell.frustumCulled = false
+  shell.renderOrder = -1
+  shell.userData['keep'] = true
+  root.add(shell)
+  // and nearer curtains of it, one inside the other, so the road ahead really does fade out
+  const curtains = [70, 95, 125, 160, 200].map((r) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 20), new THREE.MeshBasicMaterial({ color: 0xc2ad88, transparent: true, opacity: 0, side: THREE.BackSide, depthWrite: false, fog: false }))
+    m.frustumCulled = false
+    m.renderOrder = 2
+    m.userData['keep'] = true
+    root.add(m)
+    return m
+  })
   // the road's edges glow in the storm so you can find it
   const lights = new THREE.InstancedMesh(new THREE.SphereGeometry(0.35, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 2.2, 0.8), toneMapped: false, transparent: true, opacity: 0 }), Math.ceil(c.count / 8) * 2)
   let n = 0
@@ -339,24 +389,36 @@ function dustStorm(k: BuildKit): (f: { dt: number; time: number; player: THREE.V
   lights.count = n
   root.add(lights)
   const base = desert.look.fogDensity
-  const clear = new THREE.Color(...desert.look.fog), dusty = new THREE.Color(0.78, 0.48, 0.26)
-  let dist = 2600, thick = 0
+  const clear = new THREE.Color(...desert.look.fog), dusty = new THREE.Color(0.52, 0.43, 0.31)
+  let dist = 2600, thick = 0, mid = 0
   const glowMat = lights.material as THREE.MeshBasicMaterial
   void softDot; void mist
   return (f, u, last) => {
     // the wall closes in lap by lap, then swallows the track
-    const want = last ? 300 : 2600 - u * 1500
+    const want = last ? 420 : 2600 - u * 1700
     dist += (want - dist) * Math.min(1, f.dt * 0.2)
     wall.scale.set(dist, 520, dist)
     wall.position.set(f.player.x, -20, f.player.z + dist * 0.15)
-    wall.visible = dist > 340
+    wall.visible = thick < 0.5
+    shell.position.copy(f.camera.position)
+    shellMat.opacity = Math.min(0.94, mid * 0.45 + thick * 0.55)
+    shell.visible = shellMat.opacity > 0.01
+    for (const m of curtains) {
+      m.position.copy(f.camera.position)
+      ;(m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, mid * 0.12 + thick * 0.22)
+      m.visible = mid > 0.05
+    }
+    atmos.params.w = 0.8 * (1 - thick * 0.9)
     thick += ((last ? 1 : 0) - thick) * Math.min(1, f.dt * 0.25)
-    // thick enough to feel, never so thick you lose your own car or the road ahead
-    atmos.params.x = base * (1 + u * 0.6 + thick * 3.2)
+    // lap 2 is hazy, the last lap near blind: your own car and the next bend, little more.
+    // It stays that way to the flag.
+    mid += (u - mid) * Math.min(1, f.dt * 0.25)
+    atmos.params.x = base * (1 + mid * 11 + thick * 34)
+    atmos.params.z = 0.008 * (1 - thick * 0.8)
     const sceneFog = (root.parent as THREE.Scene | null)?.fog as THREE.FogExp2 | undefined
     if (sceneFog) {
       sceneFog.density = atmos.params.x
-      sceneFog.color.copy(clear).lerp(dusty, Math.min(0.8, u * 0.3 + thick * 0.75))
+      sceneFog.color.copy(clear).lerp(dusty, Math.min(1, mid * 0.6 + thick * 0.5))
     }
     glowMat.opacity = thick
     lights.visible = thick > 0.02

@@ -25,6 +25,8 @@ function layerSet(name: string): { map: THREE.Texture; nor: THREE.Texture } {
 }
 
 export interface TerrainStyle {
+  /** How far into a tunnel its mouth is cut through the ground (m, default 10). */
+  portalDepth?: number
   /** Four photo layers, blended by the track's splat weights. */
   layers: [string, string, string, string]
   /** Metres per tile of each layer. */
@@ -39,7 +41,14 @@ export interface TerrainStyle {
  * never shows a repeat, rock projected from the side on steep ground, and the
  * edges between layers broken up by noise rather than fading.
  */
-export function terrainMaterial(style: TerrainStyle): THREE.MeshStandardMaterial {
+/**
+ * `portals`: tunnel mouths, as (x, y, z of the road at the mouth, half width)
+ * and (inward direction x, z). The ground is a height field and can't overhang,
+ * so over a mouth its last slope came down across the road at car height. A
+ * clean opening is cut in it there instead, and the tunnel's own lining shows.
+ */
+export function terrainMaterial(style: TerrainStyle, portals: { at: THREE.Vector4; dir: THREE.Vector2 }[] = []): THREE.MeshStandardMaterial {
+  const P = portals.slice(0, 12)
   const sets = style.layers.map(layerSet)
   const tints = (style.tints ?? [0xffffff, 0xffffff, 0xffffff, 0xffffff]).map((c) => new THREE.Color(c))
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: style.roughness ?? 0.94, metalness: 0 })
@@ -47,6 +56,8 @@ export function terrainMaterial(style: TerrainStyle): THREE.MeshStandardMaterial
     sets.forEach((set, i) => { s.uniforms[`tL${i}`] = { value: set.map }; s.uniforms[`nL${i}`] = { value: set.nor } })
     s.uniforms['uTile'] = { value: new THREE.Vector4(...style.tile.map((t) => 1 / t) as [number, number, number, number]) }
     s.uniforms['uTints'] = { value: tints }
+    s.uniforms['uPortal'] = { value: Array.from({ length: 12 }, (_, i) => P[i]?.at ?? new THREE.Vector4(0, -1e6, 0, 0)) }
+    s.uniforms['uPortalDir'] = { value: Array.from({ length: 12 }, (_, i) => P[i]?.dir ?? new THREE.Vector2(1, 0)) }
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\n${GLSL_NOISE}\nattribute vec4 splat;\nvarying vec4 vSplat;\nvarying vec3 vTw;\nvarying vec3 vTn;\nvarying float vMacro;`)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSplat = splat;\nvTw = (modelMatrix * vec4(position, 1.0)).xyz;\nvTn = normal;\nvMacro = aFbm(vTw.xz * 0.045);')
@@ -60,6 +71,8 @@ export function terrainMaterial(style: TerrainStyle): THREE.MeshStandardMaterial
         varying vec3 vTw;
         varying vec3 vTn;
         varying float vMacro;
+        uniform vec4 uPortal[12];
+        uniform vec2 uPortalDir[12];
         vec4 gW;
         vec2 gRock;
         vec3 twoScale(sampler2D t, vec2 p, float n) {
@@ -67,6 +80,16 @@ export function terrainMaterial(style: TerrainStyle): THREE.MeshStandardMaterial
           return mix(a, b, 0.32 + n * 0.3);
         }`)
       .replace('#include <map_fragment>', `
+        for (int i = 0; i < ${P.length}; i++) {
+          vec3 d = vTw - uPortal[i].xyz;
+          float along = dot(d.xz, uPortalDir[i]);
+          float lat = abs(dot(d.xz, vec2(-uPortalDir[i].y, uPortalDir[i].x)));
+          // an arch the size of the bore, not a box: a box ten metres tall cut a
+          // ragged notch right through the top of a low hill over the mouth
+          float W = uPortal[i].w + 1.5, H = clamp(W * 0.85, 7.0, 10.0);
+          float yy = max(d.y, 0.0) / H, xx = lat / W;
+          if (along > -6.0 && along < ${(style.portalDepth ?? 10).toFixed(1)} && d.y > -2.0 && xx * xx + yy * yy < 1.0) discard;
+        }
         {
           vec3 Nw = normalize(vTn);
           float n = vMacro;
@@ -93,7 +116,7 @@ export function terrainMaterial(style: TerrainStyle): THREE.MeshStandardMaterial
           normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz);
         }`)
   }
-  mat.customProgramCacheKey = () => `kart-terrain-${style.layers.join()}`
+  mat.customProgramCacheKey = () => `kart-terrain-${style.layers.join()}-p${P.length}-${style.portalDepth ?? 10}`
   return mat
 }
 

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { canvasTexture, fbm2, smooth, softDot, trs } from '../../game/biomes/kit'
+import { canvasTexture, fbm2, lumpy, smooth, softDot, trs } from '../../game/biomes/kit'
 import { atmos } from '../art/atmos'
 import { Mesher, place, surface } from '../art/arch'
 import { forest, grass } from '../art/foliage'
@@ -10,7 +10,7 @@ import type { Solid } from '../World'
 import { arrows, crates, drift, edgeLights, gantry, glow, mist, railTrack } from './parts'
 
 /*
- * Volcano Run. Off the black-sand beach and along the shore, then up the
+ * Volcano Run. Off the black-sand beach along a shore of molten lava, then up the
  * volcano's east flank in long climbing sweeps to the crater rim, round the
  * rim with the lava lake glowing below, and back down the west side: across
  * the first lava river on a stone bridge, and over the second off a steam
@@ -61,7 +61,7 @@ function riverAt(rv: { a: number; r0: number; r1: number }, x: number, z: number
 
 function profile(x: number, z: number): number {
   let h = cone(x, z)
-  // the shore: land falls away into the sea to the south
+  // the shore: land falls away into the lava sea to the south
   h = THREE.MathUtils.lerp(h + 2.5, -10, smooth(300 * K, 380 * K, z))
   // ridges and gullies running straight down the flanks, as old flows leave
   // them: strongest on the mid slopes, gone on the beach and in the crater
@@ -125,12 +125,12 @@ const POINTS: TrackPoint[] = [
   ptW(320, -90, { tunnel: true, w: 16, rail: 'LR', items: true }, 9),
   ptW(262, -250, { tunnel: true, w: 16, rail: 'LR' }, 13),
   ptW(...lineAt(SHAFT.s0 + 40), { tunnel: true, w: 16, rail: 'LR', pad: 0 }, 16),
-  ptW(...lineAt(SHAFT.s0), { tunnel: true, w: 16, rail: 'LR', lock: true }, SHAFT.y0),
+  ptW(...lineAt(SHAFT.s0), { tunnel: true, w: 16, rail: 'LR', haul: true }, SHAFT.y0),
   // the lift: on rails, hauled straight up through the middle of the cone,
   // the lava rising in the shaft below you
-  ptW(...lineAt(SHAFT.s0 * 0.66), { tunnel: true, w: 14, rail: 'LR', lock: true }, SHAFT.y0 + (SHAFT.top - SHAFT.y0) * 0.36),
-  ptW(...lineAt(SHAFT.s0 * 0.33), { tunnel: true, w: 14, rail: 'LR', lock: true }, SHAFT.y0 + (SHAFT.top - SHAFT.y0) * 0.7),
-  ptW(...lineAt(SHAFT.s0 * 0.08), { tunnel: true, w: 14, rail: 'LR', lock: true }, SHAFT.top - 6),
+  ptW(...lineAt(SHAFT.s0 * 0.66), { tunnel: true, w: 14, rail: 'LR', haul: true }, SHAFT.y0 + (SHAFT.top - SHAFT.y0) * 0.36),
+  ptW(...lineAt(SHAFT.s0 * 0.33), { tunnel: true, w: 14, rail: 'LR', haul: true }, SHAFT.y0 + (SHAFT.top - SHAFT.y0) * 0.7),
+  ptW(...lineAt(SHAFT.s0 * 0.08), { tunnel: true, w: 14, rail: 'LR', haul: true }, SHAFT.top - 6),
   // out of the top, in the crater's mouth: the eruption fires you over the far side
   ptW(...outAt(10), { raised: true, w: 16, rail: 'LR' }, SHAFT.top),
   ptW(...outAt(LIP), { raised: true, w: 16, rail: 'LR' }, SHAFT.top + 3),
@@ -138,8 +138,8 @@ const POINTS: TrackPoint[] = [
   ptW(...outAt(LIP + 120), { gap: true, glide: true }, SHAFT.top + 2),
   ptW(...outAt(RIM_S - 8), { gap: true, glide: true }, onCone(...outAt(RIM_S - 8)) + 20),
   // the landing: a long straight ramp down the west flank
-  ptW(...outAt(RIM_S + 24), { w: 28 }),
-  ptW(...outAt(RIM_S + 90), { w: 26, items: true }),
+  ptW(...outAt(RIM_S + 24), { w: 36 }),
+  ptW(...outAt(RIM_S + 90), { w: 32, items: true }),
   ptW(D15[0], D15[1], { w: 18 }),
   // the stone bridge over the first lava river
   ptW(MA[0], MA[1], { raised: true, rail: 'LR' }, onCone(MA[0], MA[1], 1.2)),
@@ -159,31 +159,45 @@ const POINTS: TrackPoint[] = [
   pt(-300, 316, undefined, 3.6),
 ]
 
+/** The road from the landing down to the vent, as points. */
+const DOWN = [D15, MA, D16, VB0].map(([x, z]) => [x, onCone(x, z), z] as const)
+
 export const volcano: TrackDef = {
   id: 'volcano',
+  biome: 'volcanic',
   name: 'Volcano Run',
   news: ['THE VENT RUNS HOTTER', 'THE MOUNTAIN WAKES'],
   ambience: 'volcano',
   width: 17,
   bank: 2.4,
   shoulder: 30,
+  // a shorter flight off the eruption
+  glideSink: 21,
   accent: 0xff5a1f,
   sea: 0,
-  water: { deep: 0x0a1418, shallow: 0x2a3a3c, foam: 0xd8dcd8, waves: 0.9 },
+  // no water by a volcano: the sea round the island is molten
+  water: { deep: 0x100804, shallow: 0x2a1006, waves: 0.2, lava: true },
   far: 0x1e1a18,
   farY: -12,
   rails: 'steel',
   road: { lines: 'circuit', kerbColors: [0xc8361a, 0x1e1e22], grime: 0x2a2624, edgeLine: 0xe8dcc8, tone: 1, lift: 0.34 },
-  terrain: { layers: ['volcanic_rock_tiles', 'coast_sand_01', 'moon_01', 'mud_cracked_dry_03'], tile: [20, 14, 22, 12], tints: [0x8a8078, 0x5a5654, 0x9a928a, 0x5e5048] },
+  terrain: { portalDepth: 44, layers: ['volcanic_rock_tiles', 'coast_sand_01', 'moon_01', 'mud_cracked_dry_03'], tile: [20, 14, 22, 12], tints: [0xa49a92, 0x6e6866, 0xb0a8a0, 0x7a6a60] },
   look: {
     tod: 'sunset', generatedSky: true, top: [0.1, 0.06, 0.09], horizon: [0.95, 0.42, 0.2], mix: 0.7, stars: 0.1,
     fog: [0.46, 0.3, 0.26], fogDensity: 0.0011, fogBase: 40, fogFall: 0.01, sunGlow: 0.6,
-    exposure: 1.42, sun: 1.35, hemi: 1.85, bloom: 0.42, shafts: 0.35, headlights: 0.25, env: 0.9,
-    grade: [1.08, 1.08, 0.012, 0.004, 0, 1.05, 0.98, 0.92, 0.3],
+    exposure: 1.6, sun: 1.6, hemi: 2.6, bloom: 0.42, shafts: 0.35, headlights: 0.25, env: 0.9,
+    grade: [1.18, 1.1, 0.012, 0.004, 0, 1.06, 0.98, 0.9, 0.3],
   },
   points: POINTS,
   ground(x, z) {
-    const g = profile(x, z)
+    let g = profile(x, z)
+    // the hillsides stand back from the road down to the vent (they spilled over its rails)
+    for (let q = 0; q < DOWN.length - 1; q++) {
+      const a = DOWN[q]!, b = DOWN[q + 1]!, ux = b[0] - a[0], uz = b[2] - a[2]
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * ux + (z - a[2]) * uz) / (ux * ux + uz * uz)))
+      const d = Math.hypot(x - a[0] - ux * t, z - a[2] - uz * t)
+      if (d < 110) g = Math.min(g, a[1] + (b[1] - a[1]) * t - 4 + Math.max(0, d - 22) * 0.42)
+    }
     // rough everywhere but the crater floor, which stays under the lava
     const r = Math.hypot(x - V.x, z - V.z)
     const keep = r < CREST ? smooth(LAKE + 2, LAKE + 16, g) : 1
@@ -218,16 +232,18 @@ export const volcano: TrackDef = {
     const tube = mountainBore(k, hot)
     const erupt = eruption(k, hot)
     // the lift's rails up the shaft
-    railTrack(k, c, 0x8a8a90)
+    // (no rails up the shaft: you drive the climb yourself)
+    void railTrack
     ventJump(k)
     beach(k)
     rimHut(k)
     roadCracks(k, hot)
 
-    // the mountain: dark rock and dead trees up high, green only by the sea
+    // the mountain: dark rock and burnt trees all the way down to the sea
     const lowland = (_x: number, z: number, y: number) => y > 2 && y < 16 && z > 120 * K
     const flank = (_x: number, _z: number, y: number) => y > 14
-    forest(k, 'oak', d.spots(70, 8, 50, { clear: 8, test: lowland }), { scale: [0.7, 1.1], tints: [0x7a9a58, 0x6a8a4a, 0x8aa868] })
+    // burnt snags by the shore too: nothing green survives the ash
+    forest(k, 'dead', d.spots(50, 8, 50, { clear: 8, test: lowland }), { scale: [0.7, 1.1], tints: [0x4a4440] })
     forest(k, 'dead', d.spots(60, 8, 80, { clear: 9, test: flank }), { scale: [0.8, 1.3], tints: [0x4a4440] })
     grass(k, { density: 1.6, reach: 22, height: [0.3, 0.7], colors: [0x6a7a48, 0x5a6a40, 0x7a8a50], test: lowland })
     const dark = new THREE.Color(0.45, 0.42, 0.4)
@@ -390,86 +406,189 @@ function lavaRiver(k: BuildKit, rv: { a: number; r0: number; r1: number }, mat: 
 }
 
 /**
- * The way up inside the mountain: a ribbed rock bore over the road from the
- * cave at its foot, under the crater and round the spiral inside the young
- * cone, with lava glowing in cracks along both edges and in the roof.
+ * The way up inside the mountain: a real lava tube. An arch of piled rock
+ * round the mouth, then a rough faceted bore with heavy rock ribs, glowing
+ * seams of lava breaking through the walls and channels of it along the
+ * floor, rocks hanging from the roof (always well over a car), warm pools of
+ * light on the walls, and lamps up the shaft to a bright ring at the top.
  */
 function mountainBore(k: BuildKit, hot: THREE.MeshBasicMaterial): (t: number) => void {
   const c = k.circuit
-  const shell = new Mesher(), cracks = new Mesher()
-  const lights: THREE.Sprite[] = []
-  for (let i = 0; i < c.count; i += 2) {
+  const N = 30
+  const lo = -0.1 * Math.PI, span = 1.2 * Math.PI
+  // the bore's radius at sample i, step q round it: only ever wider than the
+  // road needs (never narrower), so nothing reaches into the lane
+  const radius = (i: number, q: number): number => {
+    const R = c.widths[i]! / 2 + 2.4
+    const big = fbm2(i * 0.045 + 3.1, q * 0.16 + 0.7) - 0.5, small = fbm2(i * 0.21 + q * 0.43, q * 0.31 - i * 0.05) - 0.5
+    return R * (1.06 + big * 0.42 + small * 0.16)
+  }
+  const at = (i: number, q: number, inset = 0, out = new THREE.Vector3()): THREE.Vector3 => {
+    const p = c.samples[i]!, r = c.rights[i]!
+    const a = lo + (q / N) * span, ca = Math.cos(a), sa = Math.sin(a)
+    const rr = radius(i, Math.round(q)) - inset
+    return out.set(p.x + r.x * ca * rr, p.y - 0.4 + Math.max(-0.6, sa) * rr * 0.9, p.z + r.z * ca * rr)
+  }
+  const lowAt = (q: number) => 1 - Math.max(0, Math.sin(lo + (q / N) * span))
+  // a seam of lava through the rock: thin wandering lines, mostly low on the walls
+  const seam = (i: number, q: number): number => {
+    const v = Math.abs(fbm2(i * 0.06 + 11, q * 0.36 + 5) - 0.5)
+    return v < 0.05 && lowAt(q + 0.5) > 0.15 ? 1 - v / 0.05 : 0
+  }
+  const rand = (n: number) => { const x = Math.sin(n * 12.9898) * 43758.5453; return x - Math.floor(x) }
+
+  // runs of tunnel samples
+  const runs: [number, number][] = []
+  for (let i = 0; i < c.count; i++) {
     if (!c.tunnel[i]) continue
-    const p = c.samples[i]!, r = c.rights[i]!, t = c.tangents[i]!
-    const R = c.widths[i]! / 2 + 2.6, yaw = Math.atan2(-t.x, -t.z)
-    for (let q = 0; q <= 12; q++) {
-      const a = (q / 12) * Math.PI, ca = Math.cos(a), sa = Math.sin(a)
-      const x = p.x + r.x * ca * R, z = p.z + r.z * ca * R, y = p.y - 1 + sa * R * 0.9
-      shell.add(new THREE.BoxGeometry(3.6, 1.8, 2.8), trs(x, y, z, 0, 1).multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, yaw, a - Math.PI / 2, 'YXZ'))), [0x2a2624, 0x322c2a, 0x262220][(i + q) % 3]!)
-    }
-    // glowing cracks at the foot of both walls, and now and then across the roof
-    for (const s of [-1, 1]) cracks.box(0.6, 0.18, 2.6, p.x + r.x * s * (R - 1.4), p.y + 0.06, p.z + r.z * s * (R - 1.4), 0xffffff, yaw)
-    // (no glow sprites along the bore: far down the tunnel they stacked up into a flat orange wall)
+    let j = i
+    while (j + 1 < c.count && c.tunnel[j + 1]) j++
+    runs.push([i, j])
+    i = j
   }
-  // the rock stays dark: the track's orange haze turned the far walls of the bore glowing orange
-  // rock deep inside a mountain gets no sunlight: lit only by its own dim lava
-  // glow (the low sunset used to light the far walls a flat glowing orange)
-  const rockMat = new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(1.5, 1.25, 1.1), fog: false })
-  place(k, shell, rockMat).userData['keep'] = true
-  // a continuous lining inside the blocks: through the spiral's bends you could
-  // see between them out to the sunset sky, a flat glowing orange patch ahead
-  {
-    const pos: number[] = [], idx: number[] = [], N = 18
-    let rings = 0
-    const ring = (i: number) => {
-      const p = c.samples[i]!, r = c.rights[i]!, R = c.widths[i]! / 2 + 2.2
-      for (let q = 0; q <= N; q++) {
-        const a = (q / N) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a)
-        pos.push(p.x + r.x * ca * R, p.y + 1 + sa * R * 0.9, p.z + r.z * ca * R)
-      }
-      if (rings > 0) {
-        const b = (rings - 1) * (N + 1), e = rings * (N + 1)
-        for (let q = 0; q < N; q++) idx.push(b + q, e + q, b + q + 1, b + q + 1, e + q, e + q + 1)
-      }
-      rings++
-    }
-    const flush = () => {
-      if (rings > 1) {
-        const g = new THREE.BufferGeometry()
-        g.setAttribute('position', new THREE.Float32BufferAttribute(pos.slice(), 3))
-        g.setIndex(idx.slice())
-        const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x160e0a, side: THREE.DoubleSide, fog: false }))
-        m.userData['keep'] = true
-        m.frustumCulled = false
-        k.root.add(m)
-      }
-      pos.length = 0; idx.length = 0; rings = 0
-    }
-    for (let i = 0; i < c.count; i++) { if (c.tunnel[i]) ring(i); else flush() }
-    flush()
+
+  // basalt, faceted: each triangle gets its own shade from which way it faces,
+  // dark up in the roof and warm low down where the lava lights it
+  const dark = new THREE.Color(0x2c2522), warm = new THREE.Color(0x8a4226)
+  const light = new THREE.Vector3(0.35, 0.8, 0.5).normalize()
+  const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), D = new THREE.Vector3()
+  const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), nrm = new THREE.Vector3(), cc = new THREE.Color()
+  const tri = (pos: number[], col: number[], a: THREE.Vector3, b: THREE.Vector3, d: THREE.Vector3, low: number, lit: number, base: number) => {
+    nrm.crossVectors(e1.subVectors(b, a), e2.subVectors(d, a)).normalize()
+    const facet = 0.45 + 0.75 * Math.abs(nrm.dot(light))
+    cc.copy(dark).lerp(warm, Math.min(1, Math.pow(low, 3.5) * 0.55 + lit * 0.25)).multiplyScalar(facet * base)
+    for (const v of [a, b, d]) { pos.push(v.x, v.y, v.z); col.push(cc.r, cc.g, cc.b) }
   }
-  const m = new THREE.Mesh(cracks.build(), hot)
-  m.userData['keep'] = true
-  k.root.add(m)
-  // the cave mouth at the mountain's foot: a ring of big rocks round the road
-  let mouth = -1
-  for (let i = 1; i < c.count; i++) if (c.tunnel[i] && !c.tunnel[i - 1]) { mouth = i; break }
-  if (mouth >= 0) {
-    // well clear of the road: the big rocks used to poke into the lane
-    const p = c.samples[mouth]!, r = c.rights[mouth]!, t = c.tangents[mouth]!, R = c.widths[mouth]! / 2 + 9
-    const rocks: THREE.Matrix4[] = []
-    for (let q = 0; q <= 9; q++) {
-      const a = (q / 9) * Math.PI
-      rocks.push(trs(p.x + r.x * Math.cos(a) * R - t.x * 6, p.y - 2 + Math.sin(a) * R * 1.05, p.z + r.z * Math.cos(a) * R - t.z * 6, q * 1.7, 4 + (q % 3)))
-    }
-    // scenery only: the arch is over the road, so none of it may block the lane
-    k.d.prop('moon_rock_06', rocks, 0, new THREE.Color(0.4, 0.37, 0.35))
-    const glowIn = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDot(), color: 0xff5a1a, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }))
-    glowIn.position.set(p.x + t.x * 12, p.y + 4, p.z + t.z * 12)
-    glowIn.scale.setScalar(30)
-    k.root.add(glowIn)
+  const quad = (pos: number[], col: number[], low: number, lit: number, base: number) => {
+    tri(pos, col, A, B, C, low, lit, base)
+    tri(pos, col, C, B, D, low, lit, base * 0.94)
   }
-  return (t) => lights.forEach((s, q) => { s.material.opacity = 0.09 + Math.sin(t * 2.3 + q) * 0.03 })
+
+  const skinP: number[] = [], skinC: number[] = [], seamP: number[] = []
+  const hang: THREE.Matrix4[] = [], archP: number[] = []
+  const lamps: THREE.Vector3[] = [], pools: THREE.Vector3[] = []
+  const channels = new Mesher()
+
+  for (const [i0, i1] of runs) {
+    for (let i = i0; i <= i1; i++) {
+      const p = c.samples[i]!, r = c.rights[i]!, t = c.tangents[i]!, hw = c.widths[i]! / 2
+      const steep = Math.abs(t.y) > 0.25
+      // the skin, one quad per step round
+      if (i < i1) for (let q = 0; q < N; q++) {
+        at(i, q, 0, A); at(i + 1, q, 0, B); at(i, q + 1, 0, C); at(i + 1, q + 1, 0, D)
+        const sm = seam(i, q)
+        quad(skinP, skinC, lowAt(q + 0.5), sm, 0.88 + rand(i * 31 + q) * 0.24)
+        // the glowing seam: a thin strip down the middle of the cell, just proud of the rock
+        if (sm > 0) {
+          const w = 0.1 + sm * 0.22
+          at(i, q + 0.5 - w, 0.06, A); at(i + 1, q + 0.5 - w, 0.06, B); at(i, q + 0.5 + w, 0.06, C); at(i + 1, q + 0.5 + w, 0.06, D)
+          seamP.push(A.x, A.y, A.z, B.x, B.y, B.z, C.x, C.y, C.z, C.x, C.y, C.z, B.x, B.y, B.z, D.x, D.y, D.z)
+        }
+      }
+      // lava channels along the foot of both walls
+      if ((i - i0) % 2 === 0) {
+        const yaw = Math.atan2(-t.x, -t.z)
+        for (const s of [-1, 1]) channels.box(0.7, 0.16, 2.8, p.x + r.x * s * (hw + 1.1), p.y + 0.05, p.z + r.z * s * (hw + 1.1), 0xffffff, yaw)
+      }
+      // heavy rock ribs every so often, standing 1.4 m out of the walls and over the roof
+      if (!steep && (i - i0) % 16 === 8 && i + 2 <= i1) {
+        for (let q = 0; q < N; q++) {
+          const low = lowAt(q + 0.5), out = 1.2 + rand(i + q) * 0.5
+          at(i, q, out, A); at(i + 2, q, out, B); at(i, q + 1, out, C); at(i + 2, q + 1, out, D)
+          quad(skinP, skinC, low, 0, 0.7)
+          at(i, q, 0, A); at(i, q, out, B); at(i, q + 1, 0, C); at(i, q + 1, out, D)
+          quad(skinP, skinC, low, 0, 0.85)
+          at(i + 2, q, 0, A); at(i + 2, q, out, B); at(i + 2, q + 1, 0, C); at(i + 2, q + 1, out, D)
+          quad(skinP, skinC, low, 0, 0.85)
+        }
+      }
+      // rocks hanging from the roof: their tips always 6 m or more over the road
+      if (!steep && (i - i0) % 3 === 0 && i - i0 > 60 && i1 - i > 10) {
+        for (let n = 0; n < 2; n++) {
+          const q = Math.round(N * (0.36 + rand(i * 5 + n) * 0.28))
+          at(i, q, 0.2, A)
+          const room = A.y - (p.y + 6)
+          if (room < 0.8) continue
+          const len = Math.min(room, 1 + rand(i * 9 + n) * 3.2), fat = 0.35 + rand(i + n * 3) * 0.5
+          hang.push(trs(A.x, A.y, A.z, rand(i * 3 + n) * 6, new THREE.Vector3(fat, len, fat)))
+        }
+      }
+      // warm pools of light on the walls, and lamps up the shaft
+      if (!steep && (i - i0) % 12 === 4) {
+        const s = Math.floor(i / 12) % 2 ? -1 : 1
+        pools.push(new THREE.Vector3(p.x + r.x * s * (hw + 1.4), p.y + 1.4, p.z + r.z * s * (hw + 1.4)))
+      }
+      if (steep && (i - i0) % 4 === 0) for (const q of [4, N - 4]) lamps.push(at(i, q, 0.25, new THREE.Vector3()))
+    }
+    // the mouth: an arch of piled rock round the opening, like the mountain
+    // broke open there. Only at mouths on open ground (not the top of the shaft).
+    for (const [e, dir] of [[i0, 1], [i1, -1]] as const) {
+      if (Math.abs(c.tangents[e]!.y) > 0.25) continue
+      // one solid arch of rock, carried round the opening and back into the hill:
+      // [metres along into the tunnel, metres out from the bore's wall]
+      const rows = [[7, 0.15], [1, 0.3], [-1, 1], [-1.8, 2.6], [-1, 4.4], [2, 6.4], [6, 8], [11, 9.4], [18, 10.4], [30, 10]] as const
+      const M = 56
+      const point = (u: number, row: number, out: THREE.Vector3): THREE.Vector3 => {
+        const [al, ow] = rows[row]!
+        const ei = Math.max(i0, Math.min(i1, e + dir * Math.max(0, Math.round(al / 2))))
+        const pt = c.samples[ei]!, rt = c.rights[ei]!, tg = c.tangents[ei]!
+        // down to well under the ground at both feet
+        const a = -0.22 * Math.PI + u * 1.44 * Math.PI, ca = Math.cos(a), sa = Math.sin(a)
+        const jag = rand(Math.round(u * M) * 17 + row * 131 + e) - 0.5
+        const rough = row < 2 ? 0 : (fbm2(u * 9 + e, row * 0.55) - 0.42) * Math.min(9, ow * 1.5) + jag * Math.min(1.5, ow * 0.5)
+        const rr = (c.widths[ei]! / 2 + 2.4) * 1.2 + ow + rough
+        const back = (al < 0 ? al : 0) + (row < 2 ? 0 : (fbm2(u * 12 + 4, row * 0.9 + e) - 0.5) * 5 + jag)
+        return out.set(pt.x + rt.x * ca * rr + tg.x * dir * back, pt.y - 0.4 + sa * rr * 0.92, pt.z + rt.z * ca * rr + tg.z * dir * back)
+      }
+      for (let q = 0; q < M; q++) for (let row = 0; row < rows.length - 1; row++) {
+        point(q / M, row, A); point((q + 1) / M, row, B); point(q / M, row + 1, C); point((q + 1) / M, row + 1, D)
+        for (const v of [A, B, C, C, B, D]) archP.push(v.x, v.y, v.z)
+      }
+      // a warm glow from inside, seen from the road outside
+      const g = Math.max(i0, Math.min(i1, e + dir * 6))
+      pools.push(at(g, 3, 0.5, new THREE.Vector3()), at(g, N - 3, 0.5, new THREE.Vector3()))
+    }
+    // the top of the shaft: a ring of lamps round the way out, bright against the dark
+    if (Math.abs(c.tangents[i1]!.y) > 0.25 || c.lock[i1]) {
+      for (let q = 0; q <= N; q += 2) lamps.push(at(i1, q, 0.3, new THREE.Vector3()))
+      for (let q = 1; q <= N; q += 3) lamps.push(at(Math.max(i0, i1 - 6), q, 0.3, new THREE.Vector3()))
+    }
+  }
+
+  const keep = (m: THREE.Mesh) => { m.userData['keep'] = true; m.frustumCulled = false; k.root.add(m); return m }
+  const geom = (pos: number[], col?: number[]) => {
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    if (col) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+    return g
+  }
+  // rock deep in a mountain gets no sunlight: lit only by its own colour (no sunset haze)
+  keep(new THREE.Mesh(geom(skinP, skinC), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false })))
+  if (seamP.length) keep(new THREE.Mesh(geom(seamP), hot))
+  keep(new THREE.Mesh(channels.build(), hot))
+  if (hang.length) {
+    const cone = lumpy(new THREE.ConeGeometry(1, 1, 7, 3).rotateX(Math.PI).translate(0, -0.5, 0), 0.18, 2.2, 3)
+    const im = new THREE.InstancedMesh(cone, new THREE.MeshBasicMaterial({ color: 0x3a302a, fog: false }), hang.length)
+    hang.forEach((m, n) => im.setMatrixAt(n, m))
+    keep(im)
+  }
+  if (archP.length) {
+    const g = geom(archP)
+    g.computeVertexNormals()
+    const m = keep(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x3a302a, roughness: 0.96, flatShading: true, side: THREE.DoubleSide })))
+    m.castShadow = m.receiveShadow = true
+  }
+  if (lamps.length) {
+    const lm = new Mesher()
+    for (const v of lamps) lm.box(0.5, 0.5, 0.5, v.x, v.y, v.z, 0xffffff)
+    keep(new THREE.Mesh(lm.build(), glow(3, 1.6, 0.6)))
+  }
+  // soft warm light: small glows on the walls (never over the lane)
+  const lights: THREE.Sprite[] = []
+  const lightMat = new THREE.SpriteMaterial({ map: softDot(), color: 0xff7a30, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })
+  pools.forEach((v) => { const s = new THREE.Sprite(lightMat.clone()); s.position.copy(v); s.scale.setScalar(9); k.root.add(s); lights.push(s) })
+  lamps.forEach((v, n) => { if (n % 2) return; const s = new THREE.Sprite(lightMat.clone()); s.position.copy(v); s.scale.setScalar(5); k.root.add(s); lights.push(s) })
+  return (t) => lights.forEach((s, q) => { s.material.opacity = 0.12 + Math.sin(t * 2.3 + q * 1.7) * 0.04 })
 }
 
 /**
@@ -489,8 +608,6 @@ function eruption(k: BuildKit, hot: THREE.MeshBasicMaterial): (f: FrameInfo) => 
   const vi = Math.max(0, lip - 4), vp = c.samples[vi]!
   const vent = { x: vp.x, z: vp.z, r: 0, hx: c.widths[vi]! / 2 + 1, hz: 3.2, cos: Math.cos(yaw), sin: Math.sin(yaw), y0: vp.y - 2, y1: vp.y + 3, lift: 30, grab: 4, yaw: Math.atan2(-t.x, -t.z), on: true }
   w.zones.push(vent)
-  // hot air rising off the lava lake: it carries a car over the rim
-  w.zones.push({ x: V.x, z: V.z, r: CREST + 4, y0: LAKE, y1: LAKE + 260, rise: 15, air: true, on: true })
   // the vent mouth in the road: glowing slots
   const slots = new Mesher()
   for (let q = -3; q <= 3; q++) slots.box(1.7, 0.1, 5, q * 2.3, 0.07, 0, 0xffffff)
@@ -545,7 +662,7 @@ function eruption(k: BuildKit, hot: THREE.MeshBasicMaterial): (f: FrameInfo) => 
     const last = f.totalLaps > 1 && f.lap >= f.totalLaps
     // stronger every lap: a higher, longer throw
     // the throw is the same every lap (a fair landing); only the show grows
-    vent.lift = 26
+    vent.lift = 15
     cool -= f.dt
     // a racer at the vent sets it off; the player's blast is the big one
     let near = false, player = false
@@ -622,23 +739,18 @@ function ventJump(k: BuildKit): void {
   place(k, posts, surface('metal'))
 }
 
-/** The black-sand beach at the start: rocks in the surf, a lifeguard tower, an observatory hut. */
+/** The black-sand beach at the start: rock stacks standing in the lava. */
 function beach(k: BuildKit): void {
   const { world: w, d } = k
   const stacks: THREE.Matrix4[] = []
   for (let q = 0; q < 40 && stacks.length < 14; q++) {
     const x = (-400 + d.rand() * 900) * K, z = (320 + d.rand() * 140) * K, y = w.terrainAt(x, z)
     if (y > -1 || d.roadGap(x, z) < 30) continue
-    stacks.push(trs(x, y, z, d.rand() * 6, 4 + d.rand() * 6))
+    // boulders, not the coast-rocks model: that one is a flat 60 m spread of
+    // shards, and scaled up it reached hundreds of metres, right across the road
+    stacks.push(trs(x, y - 1, z, d.rand() * 6, new THREE.Vector3(5 + d.rand() * 4, 6 + d.rand() * 6, 5 + d.rand() * 4)))
   }
-  d.prop('bk:coast_rocks_01', stacks, 0, new THREE.Color(0.35, 0.32, 0.32))
-  const m = new Mesher()
-  const tx = 120 * K, tz = 300 * K, ty = w.terrainAt(tx, tz)
-  for (const [ox, oz] of [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]]) m.post(0.15, 0.15, 5, tx + ox!, ty, tz + oz!, 0xe8e2d8, 6)
-  m.box(4.4, 2.6, 4.4, tx, ty + 6.2, tz, 0xc8361a)
-  m.add(new THREE.ConeGeometry(3.6, 1.6, 4), trs(tx, ty + 8.3, tz, Math.PI / 4), 0xe8e2d8)
-  place(k, m, surface('paint', { rough: 0.6 }))
-  w.addPost(tx, tz, 2.4)
+  d.prop('boulder_01', stacks, 0, new THREE.Color(0.3, 0.27, 0.26))
 }
 
 /** A small observatory hut on the rim, with its dish turned to the crater. */

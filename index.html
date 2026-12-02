@@ -42,7 +42,8 @@
           <span><kbd>Shift</kbd> Nitro</span>
           <span><kbd>E</kbd> Item</span>
           <span><kbd>&darr;</kbd>+<kbd>E</kbd> Throw back</span>
-          <span><kbd>Space</kbd> Trick</span>
+          <span><kbd>Space</kbd>+<kbd>&larr;</kbd><kbd>&rarr;</kbd> Drift</span>
+          <span><kbd>Space</kbd> in the air: Trick</span>
           <span><kbd>P</kbd> Photo</span>
         </div>
       </section>
@@ -166,6 +167,7 @@
     </div>
     <div id="hud-place" class="hud-place"></div>
     <div id="hud-item" class="hud-item empty"><div id="hud-item-icon" class="hud-item-icon"></div><span id="hud-item-count" class="hud-item-count"></span><kbd>E</kbd></div>
+    <div id="hud-item-label" class="hud-item-label hidden"></div>
     <div id="hud-warn" class="hud-warn hidden"></div>
     <div id="danger-vig" class="danger-vig"></div>
     <div id="danger" class="danger hidden"><span id="danger-label"></span><div class="danger-track"><div id="danger-fill"></div></div></div>
@@ -176,7 +178,7 @@
       <button id="hud-photo-btn" class="hud-btn" aria-label="Photo mode" title="Photo mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3.5L9 5.5h6L16.5 8H20v11H4z"/><circle cx="12" cy="13" r="3.4"/></svg></button>
       <button id="hud-settings-btn" class="hud-btn" aria-label="Pause" title="Pause (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
       <button id="mute-btn" class="hud-btn" aria-label="Toggle sound" title="Sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="snd-on" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="snd-off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
-      <button id="exit-btn" class="hud-btn" aria-label="Exit race" title="Exit race"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <button id="exit-btn" class="hud-btn" aria-label="Pause" title="Pause (Esc)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg></button>
     </div>
     <div class="hud-bottom-right">
       <canvas id="minimap" width="200" height="200"></canvas>

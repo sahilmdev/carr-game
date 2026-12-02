@@ -16,20 +16,29 @@ export function gantry(k: BuildKit, text: string, color: string): void {
   const p = c.samples[0]!, r = c.rights[0]!, t = c.tangents[0]!, half = c.widths[0]! / 2 + 1.5
   const yaw = Math.atan2(-t.x, -t.z)
   const m = new Mesher(), H = 11, dark = 0x23262e
-  // built along local x, then turned to the road
-  for (const s of [-1, 1]) {
-    for (const f of [-1, 1]) m.box(0.34, H + 2, 0.34, s * half + f * 0.6, H / 2, 0, dark)
-    for (let y = 1; y < H; y += 2) m.bar(new THREE.Vector3(s * half - 0.6, y, 0), new THREE.Vector3(s * half + 0.6, y + 2, 0), 0.05, dark, 4)
+  // each leg stands clear of every road: where a side road joins at the line,
+  // its leg moves out past that road too
+  const legAt = (s: number): number => {
+    let h = half
+    const onRoad = (): boolean => c.branches.some((b) => b.samples.some((q, j) => Math.abs(q.y - p.y) < 6 && Math.hypot(q.x - p.x - r.x * s * h, q.z - p.z - r.z * s * h) < b.widths[j]! / 2 + 1.4))
+    while (h < half + 34 && onRoad()) h += 0.5
+    return h < half + 34 ? h : half
   }
-  for (const y of [H - 1.6, H + 1.6]) for (const z of [-0.7, 0.7]) m.box(half * 2 + 2, 0.2, 0.2, 0, y, z, dark)
-  for (let x = -half; x < half; x += 1.6) {
+  const L = legAt(-1), R = legAt(1)
+  // built along local x, then turned to the road
+  for (const x of [-L, R]) {
+    for (const f of [-1, 1]) m.box(0.34, H + 2, 0.34, x + f * 0.6, H / 2, 0, dark)
+    for (let y = 1; y < H; y += 2) m.bar(new THREE.Vector3(x - 0.6, y, 0), new THREE.Vector3(x + 0.6, y + 2, 0), 0.05, dark, 4)
+  }
+  for (const y of [H - 1.6, H + 1.6]) for (const z of [-0.7, 0.7]) m.box(L + R + 2, 0.2, 0.2, (R - L) / 2, y, z, dark)
+  for (let x = -L; x < R; x += 1.6) {
     m.bar(new THREE.Vector3(x, H - 1.6, 0.7), new THREE.Vector3(x + 1.6, H + 1.6, 0.7), 0.06, dark, 4)
     m.bar(new THREE.Vector3(x, H - 1.6, -0.7), new THREE.Vector3(x + 1.6, H + 1.6, -0.7), 0.06, dark, 4)
   }
   const frame = place(k, m, surface('metal'))
   frame.position.copy(p)
   frame.rotation.y = yaw
-  for (const s of [-1, 1]) w.addPost(p.x + r.x * s * half, p.z + r.z * s * half, 1)
+  for (const x of [-L, R]) w.addPost(p.x + r.x * x, p.z + r.z * x, 1)
   const tex = canvasTexture(1024, 128, (g, W, H2) => {
     g.fillStyle = '#080a10'
     g.fillRect(0, 0, W, H2)
@@ -82,6 +91,8 @@ export function arrows(k: BuildKit, tint: number): void {
     const cross = a.x * b.z - a.z * b.x
     if (Math.abs(cross) < 0.28 || i - last < 34 || c.gap[i]) continue
     const j = (i + 8) % n, p = c.samples[j]!, r = c.rights[j]!, t = c.tangents[j]!
+    // no bend boards inside a tube or a tunnel: the wall itself is beside you
+    if (c.tube[i] || c.tube[j] || c.tunnel[j]) continue
     const side = cross > 0 ? -1 : 1
     const off = side * (c.widths[i]! / 2 + 5)
     const x = p.x + r.x * off, z = p.z + r.z * off
@@ -134,6 +145,14 @@ export function crates(d: Dresser, spots: THREE.Vector3[], color: number): void 
 
 /** Slow drifting specks round the camera: petals, ash, rain mist. */
 export function drift(k: BuildKit, count: number, color: number, size: number, fall: number, streak = false): THREE.Points {
+  // round dots floating past the camera look like dirt on the screen: only
+  // streaks (rain, blowing grit) are ever drawn
+  if (!streak) {
+    const none = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3)), new THREE.PointsMaterial({ transparent: true }))
+    none.visible = false
+    none.frustumCulled = false
+    return none
+  }
   const pos = new Float32Array(count * 3), seed = new Float32Array(count * 3)
   for (let i = 0; i < count; i++) seed.set([Math.random() * 90 - 45, Math.random() * 40, Math.random() * 90 - 45], i * 3)
   const g = new THREE.BufferGeometry()
@@ -366,7 +385,14 @@ export function loopTracks(k: BuildKit, color = 0xd8dce4, edge = 0xe8b020): void
       for (const sd of [-1, 1]) m.bar(at(u0, sd * w / 2), at(u1, sd * w / 2), 0.2, edge, 5)
     }
     // the supports
-    for (const sd of [-1, 1]) m.bar(new THREE.Vector3(s.x + fx * L.r + r.x * sd * (w / 2 + 1), k.world.terrainAt(s.x, s.z) - 2, s.z + fz * L.r + r.z * sd * (w / 2 + 1)), at(0.5, sd * (w / 2 + 1)), 0.5, 0x6a7078, 8)
+    // (their feet out past the edges of the whole road, not just the hoop's own lane)
+    const foot = c.widths[L.i]! / 2 + Math.abs(L.side) / 2 + 3
+    for (const sd of [-1, 1]) {
+      // straight up beside the road, and across to the crown over the top of it
+      const head = at(0.5, sd * foot)
+      m.bar(new THREE.Vector3(head.x, k.world.terrainAt(s.x, s.z) - 2, head.z), head, 0.5, 0x6a7078, 8)
+      m.bar(head, at(0.5, sd * (w / 2)), 0.4, 0x6a7078, 8)
+    }
     // the hoop stands over the road on purpose: the road clean-up leaves it be
     place(k, m, surface('paint', { rough: 0.35, metal: 0.4 }), false).userData['keep'] = true
   }
@@ -651,7 +677,7 @@ function rainUpgrade(k: BuildKit, m: THREE.Points, count0: number, fall: number,
   k.onFrame((f) => {
     const on = m.visible && !covered(f.camera.position)
     lines.visible = splash.visible = on
-    lensRain(on ? Math.min(1, pm.opacity * 1.1) : 0)
+    // (no drops painted on the lens: they read as cartoon bubbles over the race)
     if (!on) { have = false; return }
     const c = f.camera.position
     if (have && f.dt > 0) vel.copy(c).sub(last).divideScalar(f.dt)
@@ -660,7 +686,8 @@ function rainUpgrade(k: BuildKit, m: THREE.Points, count0: number, fall: number,
     // the streak as the camera sees it: fall, wind, minus your own motion
     const sx = (wind.x * 3 - vel.x) * 0.035, sy = -fall * 0.035 - vel.y * 0.02, sz = (wind.z * 3 - vel.z) * 0.035
     const full = Math.max(1e-3, Math.hypot(sx, sy, sz)), k2 = Math.min(3.2, full) / full
-    lm.opacity = pm.opacity * 0.7
+    // faint, thin streaks: rain is seen against the light, never as solid white lines
+    lm.opacity = pm.opacity * 0.32
     for (let i = 0; i < count; i++) {
       const o = i * 3, q = i * 6
       const y = ((seed[o + 1]! - f.time * fall) % 36 + 36) % 36
@@ -699,49 +726,56 @@ function rainUpgrade(k: BuildKit, m: THREE.Points, count0: number, fall: number,
   })
 }
 
-/** Drops on the camera lens: a canvas over the game, drawn only while it rains. */
-interface Lens { cv: HTMLCanvasElement; g: CanvasRenderingContext2D; drops: { x: number; y: number; r: number; v: number; life: number }[]; want: number; level: number; at: number }
-let lens: Lens | null = null
-function lensRain(amount: number): void {
-  if (!lens) {
-    const cv = document.createElement('canvas')
-    cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:4;opacity:0'
-    document.body.appendChild(cv)
-    const L: Lens = { cv, g: cv.getContext('2d')!, drops: [], want: 0, level: 0, at: 0 }
-    lens = L
-    const tick = () => {
-      // rain stops being reported (left the track, in a tunnel): the lens dries off
-      if (performance.now() - L.at > 250) L.want = 0
-      L.level += (L.want - L.level) * 0.05
-      L.cv.style.opacity = String(Math.min(1, L.level * 1.4))
-      if (L.level > 0.01) drawLens(L)
-      requestAnimationFrame(tick)
+
+/**
+ * Falling petals: real little petal shapes (a rounded blade with a notched tip,
+ * cupped a touch), each one tumbling and fluttering on its own as it drifts
+ * down and across with the wind, in a box that follows the camera. Lit like
+ * anything else, so they catch the sun and go dim in shade; drawn from both
+ * sides. Returns a control: `amount` 0–1 how many are falling.
+ */
+export function petals(k: BuildKit, count: number, colors: number[]): { amount: number } {
+  const shape = new THREE.Shape()
+  shape.moveTo(0, -0.5)
+  shape.bezierCurveTo(0.42, -0.35, 0.46, 0.25, 0.14, 0.5)
+  shape.lineTo(0, 0.4)
+  shape.lineTo(-0.14, 0.5)
+  shape.bezierCurveTo(-0.46, 0.25, -0.42, -0.35, 0, -0.5)
+  const geo = new THREE.ShapeGeometry(shape, 6)
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute
+  for (let i = 0; i < pos.count; i++) pos.setZ(i, pos.getX(i) * pos.getX(i) * 0.5) // cupped
+  geo.computeVertexNormals()
+  geo.scale(0.11, 0.13, 0.11)
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, side: THREE.DoubleSide, emissive: 0x401820, emissiveIntensity: 0.4 })
+  const im = new THREE.InstancedMesh(geo, mat, count)
+  im.frustumCulled = false
+  const col = new THREE.Color()
+  const seed = new Float32Array(count * 6)
+  for (let i = 0; i < count; i++) {
+    seed.set([Math.random() * 70 - 35, Math.random() * 30, Math.random() * 70 - 35, Math.random() * 6.28, 0.6 + Math.random() * 0.8, 0.8 + Math.random() * 0.5], i * 6)
+    im.setColorAt(i, col.set(colors[i % colors.length]!).offsetHSL(0, 0, (Math.random() - 0.5) * 0.08))
+  }
+  k.root.add(im)
+  const ctl = { amount: 1 }
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3()
+  k.onFrame((f) => {
+    const c = f.camera.position, wind = k.world ? k.world.wind : { x: 0, z: 0 }, t = f.time
+    const shown = Math.floor(count * Math.max(0, Math.min(1, ctl.amount)))
+    for (let i = 0; i < count; i++) {
+      const o = i * 6
+      if (i >= shown) { m4.makeScale(0, 0, 0); im.setMatrixAt(i, m4); continue }
+      const ph = seed[o + 3]!, sp = seed[o + 4]!, s = seed[o + 5]!
+      const y = ((seed[o + 1]! - t * 1.3 * sp) % 30 + 30) % 30
+      // drifting with the wind, and swaying side to side as petals do
+      const x = ((seed[o]! + (wind.x * 2 + 0.6) * t * sp + Math.sin(t * 1.3 + ph) * 1.2) % 70 + 105) % 70 - 35
+      const z = ((seed[o + 2]! + wind.z * 2 * t * sp + Math.cos(t * 1.1 + ph) * 1.2) % 70 + 105) % 70 - 35
+      v.set(c.x + x, c.y - 8 + y, c.z + z)
+      e.set(t * 2.1 * sp + ph, t * 1.4 + ph * 2, Math.sin(t * 3 + ph) * 1.2)
+      q.setFromEuler(e)
+      m4.compose(v, q, sc.setScalar(s))
+      im.setMatrixAt(i, m4)
     }
-    requestAnimationFrame(tick)
-  }
-  lens.want = amount
-  if (amount > 0) lens.at = performance.now()
-}
-function drawLens(L: Lens): void {
-  const W = Math.round(innerWidth / 2), H = Math.round(innerHeight / 2)
-  if (L.cv.width !== W || L.cv.height !== H) { L.cv.width = W; L.cv.height = H }
-  const g = L.g
-  g.clearRect(0, 0, W, H)
-  if (L.drops.length < 70 * L.level && Math.random() < 0.6) L.drops.push({ x: Math.random() * W, y: Math.random() * H * 0.8, r: 2 + Math.random() * 7, v: 0, life: 3 + Math.random() * 4 })
-  for (const d of L.drops) {
-    d.life -= 1 / 60
-    // the bigger drops start to run down the glass
-    if (d.r > 5.5) d.v = Math.min(3, d.v + 0.04)
-    d.y += d.v
-    const gr = g.createRadialGradient(d.x - d.r * 0.3, d.y - d.r * 0.3, 0, d.x, d.y, d.r)
-    gr.addColorStop(0, 'rgba(255,255,255,0.55)')
-    gr.addColorStop(0.5, 'rgba(200,215,230,0.18)')
-    gr.addColorStop(1, 'rgba(120,140,160,0.25)')
-    g.globalAlpha = Math.min(1, Math.max(0, d.life))
-    g.fillStyle = gr
-    g.beginPath(); g.ellipse(d.x, d.y, d.r * 0.85, d.r, 0, 0, 6.3); g.fill()
-    if (d.v > 0) { g.globalAlpha *= 0.35; g.fillRect(d.x - 0.6, d.y - d.r * 4, 1.2, d.r * 3) }
-  }
-  g.globalAlpha = 1
-  L.drops = L.drops.filter((d) => d.life > 0 && d.y < H + 20)
+    im.instanceMatrix.needsUpdate = true
+  })
+  return ctl
 }

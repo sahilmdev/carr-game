@@ -17,7 +17,7 @@ const LAKE = { x: 60, z: 270, rx: 230, rz: 85 }
 const INLET = { x: 115, z0: 330, z1: 470, half: 30 }
 
 /** The Long Gallery: a round hall on the drive, its axis this high, the deck this far from the axis. */
-const GAL = { x: -421, z0: 66, z1: -126, axis: 13.8, tube: 10, shell: 11.6 }
+const GAL = { x: -421, z0: 190, z1: -126, axis: 13.8, tube: 10, shell: 11.6 }
 /**
  * The road through it: from the floor round the wall to the ceiling and down
  * the other wall, the deck always R from the hall's axis. Held upside down
@@ -27,9 +27,9 @@ function gallery(): TrackPoint[] {
   // the road's floor line, a tube's radius below the hall's axis: from here
   // on you can drive anywhere round the inside while the hall rolls
   const out: TrackPoint[] = []
-  for (let q = 0; q <= 10; q++) {
-    const z = GAL.z0 - 6 - q * 17.4
-    out.push([GAL.x, GAL.axis - GAL.tube, z, { raised: true, deck: 'wood', rail: '', w: 8, tube: GAL.tube, ...(q === 0 ? { pad: 0 } : {}), ...(q === 5 ? { items: true } : {}) }])
+  for (let q = 0; q <= 17; q++) {
+    const z = GAL.z0 - 6 - q * 17.53
+    out.push([GAL.x, GAL.axis - GAL.tube, z, { raised: true, deck: 'wood', rail: '', w: 8, tube: GAL.tube, ...(q === 0 ? { pad: 0 } : {}), ...(q === 8 ? { items: true } : {}) }])
   }
   return out
 }
@@ -58,13 +58,20 @@ function portraitTexture(seed: number): THREE.CanvasTexture {
  * the lake, and a boosted leap over the boathouse inlet (or round by the
  * boardwalk), then the long shore road home.
  *
- * Lap 2: the storm breaks. Last lap: the house's old residents are out on
- * the road.
+ * It rains from the start, a little harder every lap.
  */
+/** House walls and towers are solid only from this height up: the cellar vault (floor at 0) runs under them. */
+const CELLAR_CLEAR = 1.2
+
 export const manor: TrackDef = {
   id: 'manor',
+  biome: 'haunted',
   name: 'Hollow Manor',
-  news: ['THE STORM BREAKS - THE CELLAR IS OPEN', 'THE RESIDENTS ARE OUT'],
+  news: ['THE CELLAR IS OPEN', 'THE STORM IS OVERHEAD'],
+  // no swinging barriers: the side ways are hard enough
+  booms: false,
+  // the cellar is its own stone passage, not a tunnel through a hill
+  tunnelHill: false,
   ambience: 'snow',
   width: 15,
   bank: 2.2,
@@ -75,15 +82,15 @@ export const manor: TrackDef = {
   rails: 'wood',
   piers: 'none',
   road: { lines: 'plain', grime: 0x3a3830, tone: 0.8, sheen: 0.3, kerb: false },
-  terrain: { layers: ['grass', 'brown_mud_leaves_01', 'rock_pitted_mossy', 'forest_floor'], tile: [22, 9, 20, 12], tints: [0x6a7058, 0x7a6a58, 0x7a7a74, 0x6a6450] },
+  terrain: { layers: ['grass', 'brown_mud_leaves_01', 'rock_pitted_mossy', 'forest_floor'], tile: [22, 9, 20, 12], tints: [0xaab890, 0xb8a488, 0xb4b4b0, 0xa49c80] },
   look: {
     tod: 'night', generatedSky: true, top: [0.02, 0.025, 0.05], horizon: [0.12, 0.14, 0.22], mix: 0.9, stars: 0.6,
     fog: [0.1, 0.11, 0.16], fogDensity: 0.0024, fogBase: 6, fogFall: 0.03, sunGlow: 0.2,
-    exposure: 1.6, sun: 1.3, hemi: 1.9, bloom: 0.55, wet: 0.4, headlights: 1, env: 0.75,
+    exposure: 1.6, sun: 8, hemi: 2.9, bloom: 0.55, wet: 0.4, headlights: 1, env: 0.75,
     grade: [0.92, 1.12, 0.006, 0.008, 0.02, 0.98, 1.0, 1.08, 0.42],
   },
   points: [
-    [-420, 2, 120],
+    [-421, 2, 296],
     // 1: the Long Gallery. The house has turned over: the road rolls up the
     // wall, across the ceiling and down the far wall to the floor again
     ...gallery(),
@@ -92,8 +99,8 @@ export const manor: TrackDef = {
     [-250, 4, -230],
     [-160, 5, -210],
     [-100, 6, -200, { deck: 'wood' }],
-    [-58, 6, HALL_Z, { raised: true, deck: 'wood', rail: '' }],
-    [-18, 9.5, HALL_Z, { raised: true, deck: 'wood', rail: '' }],
+    [-58, 6, HALL_Z, { raised: true, deck: 'wood', rail: 'LR' }],
+    [-18, 9.5, HALL_Z, { raised: true, deck: 'wood', rail: 'LR' }],
     [22, 13.6, HALL_Z, { raised: true, deck: 'wood', rail: '', pad: 0 }],
     [56, 17.6, HALL_Z, { raised: true, deck: 'wood', rail: '' }],
     [94, 18, HALL_Z, { raised: true, deck: 'steel', rail: '' }],
@@ -102,11 +109,11 @@ export const manor: TrackDef = {
     [230, 3, -150],
     [300, 4, -110], // 25: the hedge maze leaves
     [400, 6, -150],
-    [490, 8, -80, { items: true }],
-    [500, 6, 40],
+    [528, 8, -88, { items: true }],
+    [545, 6, 48],
     [430, 3, 140], // 29: the maze rejoins
-    [380, 2, 300],
-    [320, 2, 385],
+    [428, 2, 300],
+    [332, 2, 388],
     [240, 2, 394, { pad: 0 }], // 32: the boardwalk leaves
     [160, 2, 395, { pad: 0 }],
     [126, 5.3, 396, { gap: true }],
@@ -115,18 +122,19 @@ export const manor: TrackDef = {
     [-30, 2, 410], // 37: the boardwalk rejoins
     [-140, 2, 440, { items: true }],
     [-250, 2, 430],
-    [-360, 2, 470],
-    [-470, 2, 380],
-    [-470, 2, 240],
+    [-352, 2, 480],
+    [-412, 2, 444],
+    [-423, 2, 376],
   ],
   branches: [
     {
       // the long gallery on the ground floor, beside the hall: flat and quick,
       // but its doors slam shut every so often
-      name: 'Gallery', from: 16, to: 23, odds: 0.45,
+      name: 'Gallery', from: 23, to: 30, odds: 0.45,
       points: [
-        [-72, 6, -186, { w: 9 }],
-        [-40, 6, -182, { w: 8, deck: 'wood' }],
+        // away from the hall's ramp at once, so the two never share an edge
+        [-74, 6, -180, { w: 9 }],
+        [-40, 6, -177, { w: 8, deck: 'wood' }],
         [10, 6, -182, { w: 8, deck: 'wood', items: true }],
         [50, 6, -182, { w: 8, deck: 'wood' }],
         [110, 4, -176, { w: 12 }],
@@ -134,7 +142,7 @@ export const manor: TrackDef = {
     },
     {
       // through the hedge maze: the short way, but tight between the hedges
-      name: 'Hedge maze', from: 25, to: 29, odds: 0.5,
+      name: 'Hedge maze', from: 32, to: 36, odds: 0.5,
       points: [
         [330, 4, -60, { w: 13 }],
         [362, 3, -15, { w: 13 }],
@@ -145,7 +153,7 @@ export const manor: TrackDef = {
     },
     {
       // round the head of the inlet on the boathouse boardwalk
-      name: 'Boardwalk', from: 32, to: 37, odds: 0.4,
+      name: 'Boardwalk', from: 39, to: 44, odds: 0.4,
       points: [
         [215, 2, 452],
         [140, 2.4, 488, { raised: true, deck: 'wood', w: 13, rail: 'LR' }],
@@ -156,7 +164,7 @@ export const manor: TrackDef = {
     {
       // the cellars under the hall: shut by the old floor until it gives way
       // on lap 2, then a straight, dark vault under the house to the graveyard
-      name: 'Cellar', from: 15, to: 24, odds: 0.5,
+      name: 'Cellar', from: 22, to: 31, odds: 0.5,
       points: [
         [-132, 2, -224, { w: 13 }],
         [-104, 0, -228, { w: 13, tunnel: true, rail: 'LR' }],
@@ -205,7 +213,7 @@ export const manor: TrackDef = {
       // is the road passing through this bit of wall?
       for (const cc of c.all) for (let i = 0; i < cc.count; i += 2) {
         const p = cc.samples[i]!
-        if (Math.abs(p.x - x) < 3 && Math.abs(p.z - z) < cc.widths[i]! / 2 + 2.5 && p.y + 9 > y0 && p.y - 1 < y1) return true
+        if (Math.abs(p.x - x) < 5 && Math.abs(p.z - z) < cc.widths[i]! / 2 + 2.5 && p.y + 9 > y0 && p.y - 1 < y1) return true
       }
       return false
     }
@@ -232,14 +240,18 @@ export const manor: TrackDef = {
     wallRun(x0, z0, x0, z1, base, HOUSE.wall, true, -1, 0)
     wallRun(x1, z0, x1, z1, base, HOUSE.wall, true, 1, 0)
     // the plinth and the steps up to it
-    stone.box(x1 - x0 + 4, 4, z1 - z0 + 4, 0, 0.5, (z0 + z1) / 2, 0x4a4844)
+    // (not over the cellar, which runs along the north side)
+    stone.box(x1 - x0 + 4, 4, z1 + 2 - (z0 + 12), 0, 0.5, (z0 + 12 + z1 + 2) / 2, 0x4a4844)
     // gabled roof, towers at the corners, chimneys
     const roofGeo = new THREE.CylinderGeometry(1, 1, 1, 3, 1)
     slate.add(roofGeo, trs(0, HOUSE.wall + 7, (z0 + z1) / 2, 0, new THREE.Vector3(14, x1 - x0 + 2, 32), 0, Math.PI / 2), 0x2a2c34)
     for (const [tx, tz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) {
-      stone.add(new THREE.CylinderGeometry(6, 6.5, HOUSE.wall + 10, 14), trs(tx!, (HOUSE.wall + 10) / 2, tz!), 0x5e5a56)
+      // (the two over the cellar start above its vault)
+      const foot = tz === z0 ? 6.5 : 0
+      stone.add(new THREE.CylinderGeometry(6, 6.5, HOUSE.wall + 10 - foot, 14), trs(tx!, (HOUSE.wall + 10 + foot) / 2, tz!), 0x5e5a56)
       slate.add(new THREE.ConeGeometry(7.4, 16, 14), trs(tx!, HOUSE.wall + 18, tz!), 0x262830)
-      w.addPost(tx!, tz!, 6.6)
+      // (from the ground up: the cellar runs under the house)
+      w.addPost(tx!, tz!, 6.6, 1e6, CELLAR_CLEAR)
     }
     for (const cx of [-30, 0, 30]) stone.box(3, 12, 3, cx, HOUSE.wall + 12, (z0 + z1) / 2 + 8, 0x4e4a46)
     // the east wing: lower, with a flat terrace roof the road runs across
@@ -250,9 +262,15 @@ export const manor: TrackDef = {
     for (let x = WING.x0 + 2; x < WING.x1; x += 2.4) for (const z of [WING.z0 + 0.6, WING.z1 - 0.6]) stone.post(0.25, 0.3, 1.2, x, WING.top, z, 0x7a7670, 6)
     // solid walls for the outside of the house (the road's doors stay open)
     for (const [ax, az, bx, bz, top] of [[x0, z1, x1, z1, 1e6], [x0, z0, x1, z0, 1e6], [WING.x0, WING.z1, WING.x1, WING.z1, WING.top - 1.5], [WING.x0, WING.z0, WING.x1, WING.z0, WING.top - 1.5]] as const) {
-      w.addBox((ax + bx) / 2, (az + bz) / 2, (bx - ax) / 2, 1, 0, top)
+      // in short pieces, none where a road goes through (a single long box left
+      // an invisible wall across the gallery)
+      for (let x = ax; x < bx; x += 3) {
+        const mx = Math.min(x + 1.5, bx)
+        const cut = [0, 4].some((b) => { const cc = b ? c.branches[0]! : c; return cc.samples.some((p, i) => p.y > 1 && Math.abs(p.x - mx) < 5 && Math.abs(p.z - az) < cc.widths[i]! / 2 + 3) })
+        if (!cut) w.addBox(mx, (az + bz) / 2, 1.6, 1, 0, top, CELLAR_CLEAR)
+      }
     }
-    w.addBox(x0, (z0 + z1) / 2 - 22, 1, 8, 0, 30)
+    w.addBox(x0, (z0 + z1) / 2 - 22, 1, 8, 0, 30, CELLAR_CLEAR)
     // (the north side of the west wall is left open: the gallery comes through it)
 
     // ── the great hall: panelled walls each side of the ramp, a ceiling, chandeliers
@@ -263,6 +281,8 @@ export const manor: TrackDef = {
       const t = c.tangents[i]!, r = c.rights[i]!, half = c.widths[i]! / 2, yaw = Math.atan2(-t.x, -t.z)
       for (const s of [-1, 1]) {
         const wx = p.x + r.x * s * (half + 2.2), wz = p.z + r.z * s * (half + 2.2)
+        // no panel where a side way leaves or joins
+        if ([c.branches[0]!, c.branches[3]!].some((b) => b.samples.some((q, j) => Math.abs(q.y - p.y) < 8 && Math.hypot(q.x - wx, q.z - wz) < b.widths[j]! / 2 + 2.2))) continue
         wood.box(0.8, p.y + 10 - base, 4.2, wx, (p.y + 10 + base) / 2, wz, 0x7a5236, yaw)
         dark.box(0.3, 1, 4.2, wx - r.x * s * 0.5, p.y + 3.2, wz - r.z * s * 0.5, 0x6a4a1a, yaw)
         w.addBox(wx, wz, 0.5, 2.2, yaw)
@@ -325,11 +345,7 @@ export const manor: TrackDef = {
       w.addPost(x, z, 0.5)
     }
     d.instanced(lumpy(new THREE.BoxGeometry(1, 1, 1, 2, 3, 1), 0.04, 3, 2), surface('stone'), graves, true, stoneCols)
-    const crypt = new Mesher()
-    crypt.box(14, 8, 10, 236, w.terrainAt(236, -240) + 4, -240, 0x5a5652).add(new THREE.CylinderGeometry(1, 1, 1, 3), trs(236, w.terrainAt(236, -240) + 10, -240, 0, new THREE.Vector3(6, 14, 6), 0, Math.PI / 2), 0x3a3a40)
-    for (const s of [-1, 1]) crypt.post(0.6, 0.7, 7, 236 + s * 4, w.terrainAt(236, -240), -234.6, 0x7a7670, 10)
-    place(k, crypt, surface('stone'))
-    w.addBox(236, -240, 7, 5)
+    // (no crypt: its tall triangular roof stood out as an odd shape by the road)
     // the hedge maze: tall clipped walls tight either side
     const hedge = new Mesher()
     const maze = c.branches[1]!
@@ -365,8 +381,8 @@ export const manor: TrackDef = {
       }
     }
     place(k, fence, surface('metal', { rough: 0.6 }), false)
-    forest(k, 'dead', d.spots(110, 6, 110, { clear: 7, test: (x, z) => !inHouse(x, z, 10) }), { scale: [0.9, 1.5] })
-    forest(k, 'pine', d.spots(120, 60, 300, { clear: 30, test: (x, z) => !inHouse(x, z, 30) }), { scale: [1, 1.5], solid: 0, tints: [0x3a4438, 0x2e3a2e] })
+    forest(k, 'spooky', d.spots(110, 6, 110, { clear: 7, test: (x, z) => !inHouse(x, z, 10) }), { scale: [0.9, 1.5] })
+    forest(k, 'spooky', d.spots(120, 60, 300, { clear: 30, test: (x, z) => !inHouse(x, z, 30) }), { scale: [1.1, 1.7], solid: 0 })
     grass(k, { density: 2.2, reach: 20, height: [0.5, 1.1], colors: [0x4a5238, 0x3e4630, 0x56583e], test: (x, z, y) => y > 0 && !inHouse(x, z, 6) })
     d.prop('dead_tree_trunk_02', d.spots(18, 8, 50, { clear: 8, test: (x, z) => !inHouse(x, z, 10) }).map((s) => trs(s.x, s.y, s.z, d.rand() * 6, 1.4 + d.rand())), 1)
     d.prop('rock_moss_set_01', d.spots(24, 6, 40, { clear: 6, test: (x, z) => !inHouse(x, z, 10) }).map((s) => trs(s.x, s.y, s.z, d.rand() * 6, 1.5 + d.rand())), 1)
@@ -377,58 +393,36 @@ export const manor: TrackDef = {
     d.instanced(lumpy(new THREE.SphereGeometry(1, 12, 8), 0.08, 3, 5), glow(2.6, 0.9, 0.12), pumpkins, false)
     mist(k, d.spots(50, 4, 90, { clear: 2 }).map((s) => s.setY(s.y + 1.4)), [18, 34], 0x9aa4b8, 0.2)
 
-    // the boathouse on the inlet, and the lake's jetties
-    const boat = new Mesher()
-    const BX = INLET.x, BZ = 442
-    boat.box(16, 7, 12, BX, 4, BZ, 0x3a2e26).add(new THREE.CylinderGeometry(1, 1, 1, 3), trs(BX, 9.5, BZ, 0, new THREE.Vector3(9, 16, 12), 0, Math.PI / 2), 0x24262c)
-    for (let q = 0; q < 6; q++) boat.post(0.3, 0.35, 4, BX - 6 + q * 2.4, -2, BZ - 7, 0x2a2018, 6)
-    place(k, boat, surface('wood'))
-    w.addBox(BX, BZ, 8, 6)
+    // (no boathouse on the inlet: its black triangular roof was taken out on request)
 
     // the moon
     const moon = new THREE.Mesh(new THREE.SphereGeometry(60, 24, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.6, 1.5), fog: false, toneMapped: false }))
     moon.position.set(-900, 700, -1600)
     root.add(moon)
 
-    // ── the storm and the ghosts
+    // ── the storm
     const flash = new THREE.DirectionalLight(0xc8d4ff, 0)
     flash.position.set(-200, 400, -300)
     root.add(flash)
     const rain = drift(k, 420, 0xb8c4d8, 2.2, 32, true)
-    rain.visible = false
-    const ghostTex = canvasTexture(64, 96, (g, W, H) => {
-      const gr = g.createRadialGradient(W / 2, H * 0.35, 2, W / 2, H * 0.4, W * 0.6)
-      gr.addColorStop(0, 'rgba(230,240,255,0.95)')
-      gr.addColorStop(1, 'rgba(230,240,255,0)')
-      g.fillStyle = gr
-      g.fillRect(0, 0, W, H)
-      g.fillStyle = 'rgba(10,12,20,0.9)'
-      g.beginPath(); g.ellipse(W * 0.38, H * 0.32, 4, 6, 0, 0, 6.3); g.ellipse(W * 0.62, H * 0.32, 4, 6, 0, 0, 6.3); g.fill()
-    })
-    const ghosts = Array.from({ length: 10 }, (_, q) => {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: ghostTex, color: 0xd8e4ff, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }))
-      s.scale.set(3, 4.4, 1)
-      root.add(s)
-      return { s, i: Math.floor((q / 10) * c.count), ph: q * 2.1 }
-    })
+    let wetness = 0.3
     let nextBolt = 5, boltT = 0
     k.onFrame((f) => {
       flameMat.color.setRGB(3.6 + Math.sin(f.time * 17) * 0.5, 2 + Math.sin(f.time * 13) * 0.3, 0.8)
       const storm = f.lap >= 2
-      rain.visible = storm
+      // rain from the start: light, then steadily a little harder to lap 3
+      const hard = f.lap >= 3 ? 0.85 : f.lap >= 2 ? 0.58 : 0.32
+      wetness += (hard - wetness) * Math.min(1, f.dt * 0.15)
+      ;(rain.material as THREE.PointsMaterial).opacity = wetness
+      // no rain under a roof: in the turning gallery, in the house, down the cellar
+      const cam = f.camera.position, pl = f.racers[0]?.racer
+      const inGallery = Math.abs(cam.x - GAL.x) < GAL.shell + 1.5 && cam.z < GAL.z0 + 4 && cam.z > GAL.z1 - 4 && cam.y < GAL.axis + GAL.shell + 1
+      const inside = inGallery || (inHouse(cam.x, cam.z, -1) && cam.y < HOUSE.wall) || (!!pl && !!pl.path.tunnel[pl.pi] && cam.y < pl.car.position.y + 6)
+      rain.visible = !inside
       if (storm && f.time > nextBolt) { nextBolt = f.time + 3 + Math.random() * 6; boltT = 0.5 }
       boltT -= f.dt
       flash.intensity = boltT > 0 ? (Math.sin(boltT * 60) > 0 ? 6 : 1) * boltT * 2 : 0
-      k.road.wet.value = storm ? 0.9 : 0.4
-      const late = f.totalLaps > 1 && f.lap >= f.totalLaps
-      for (const g of ghosts) {
-        const m = g.s.material as THREE.SpriteMaterial
-        m.opacity += ((late ? 0.75 : 0) - m.opacity) * Math.min(1, f.dt)
-        if (m.opacity < 0.01) continue
-        const i = (g.i + Math.floor(f.time * 3)) % c.count, p = c.samples[i]!, r = c.rights[i]!
-        const lat = Math.sin(f.time * 0.6 + g.ph) * c.widths[i]! * 0.4
-        g.s.position.set(p.x + r.x * lat, p.y + 2.4 + Math.sin(f.time * 2 + g.ph) * 0.6, p.z + r.z * lat)
-      }
+      k.road.wet.value = 0.4 + wetness * 0.5
     })
     void portraits
     cellar(k, c.branches[3]!)
@@ -486,24 +480,134 @@ function galleryDoors(k: BuildKit, gal: Circuit): void {
  */
 function cellar(k: BuildKit, cel: Circuit): void {
   const { world: w, root } = k
-  const vault = new Mesher()
-  const N = 8
-  let mouth = -1
-  for (let i = 0; i < cel.count; i += 2) {
-    if (!cel.tunnel[i]) continue
-    if (mouth < 0) mouth = i
-    const p = cel.samples[i]!, r = cel.rights[i]!, t = cel.tangents[i]!
-    const R = cel.widths[i]! / 2 + 2, yaw = Math.atan2(-t.x, -t.z)
-    for (let q = 0; q <= N; q++) {
-      const a = (q / N) * Math.PI, ca = Math.cos(a), sa = Math.sin(a)
-      const tone = [0x4a4440, 0x3e3834, 0x56504a][(i + q) % 3]!
-      vault.add(new THREE.BoxGeometry(3.2, 1.2, 4.2), trs(p.x + r.x * ca * R, p.y - 0.4 + sa * R * 0.6, p.z + r.z * ca * R, 0, 1).multiply(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0, yaw, a - Math.PI / 2, 'YXZ'))), tone)
-    }
-    // a heavier rib every so often, and casks against the walls
-    if (i % 12 === 0) for (const sd of [-1, 1]) vault.box(1.4, 6, 1.4, p.x + r.x * sd * (R - 0.6), p.y + 2.6, p.z + r.z * sd * (R - 0.6), 0x2e2a26, yaw)
-    if (i % 18 === 6) for (const sd of [-1, 1]) vault.add(new THREE.CylinderGeometry(0.8, 0.8, 1.6, 10), trs(p.x + r.x * sd * (R - 1.4), p.y + 0.8, p.z + r.z * sd * (R - 1.4), yaw, 1, 0, Math.PI / 2), 0x5a3a22)
+  const vault = new Mesher(), trim = new Mesher(), roofs = new Mesher(), lamps = new Mesher()
+  let mouth = -1, tail = -1
+  for (let i = 0; i < cel.count; i++) if (cel.tunnel[i]) { if (mouth < 0) mouth = i; tail = i }
+  // the section: upright walls to head height, then a round arch. n steps from the left foot over to the right
+  const SEC = 16
+  const section = (n: number, hw: number, out: number): [number, number] => {
+    const W = hw + 1.5 + out, spring = 3.2, top = 6.6 + out
+    if (n === 0) return [-W, -1.4]
+    if (n === SEC) return [W, -1.4]
+    const a = Math.PI * (1 - (n - 1) / (SEC - 2))
+    return [Math.cos(a) * W, spring + Math.sin(a) * (top - spring)]
   }
-  place(k, vault, surface('stone', { rough: 0.9 }))
+  const strip = (from: number, to: number, out: number, inward: boolean): THREE.BufferGeometry => {
+    const pos: number[] = [], uv: number[] = [], idx: number[] = []
+    const rows: number[] = []
+    for (let i = from; i <= to; i += 1) rows.push(i)
+    rows.forEach((i, row) => {
+      const p = cel.samples[i]!, r = cel.rights[i]!, hw = cel.widths[i]! / 2
+      for (let n = 0; n <= SEC; n++) {
+        const [x, y] = section(n, hw, out)
+        pos.push(p.x + r.x * x, p.y + y, p.z + r.z * x)
+        uv.push(row * 0.5, n * 0.5)
+      }
+      if (row) for (let n = 0; n < SEC; n++) {
+        const o = (row - 1) * (SEC + 1) + n, e = row * (SEC + 1) + n
+        if (inward) idx.push(o, e, o + 1, o + 1, e, e + 1)
+        else idx.push(o, o + 1, e, o + 1, e + 1, e)
+      }
+    })
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+    g.setIndex(idx)
+    g.computeVertexNormals()
+    return g
+  }
+  const ID = new THREE.Matrix4()
+  const M = k.circuit
+  const clearOfMain = (x: number, z: number, rad: number): boolean => M.samples.every((q, j) => q.y > 14 || Math.hypot(q.x - x, q.z - z) > M.widths[j]! / 2 + rad) && k.circuit.branches.every((o) => o === cel || o.samples.every((q, j) => Math.hypot(q.x - x, q.z - z) > o.widths[j]! / 2 + rad))
+  vault.add(strip(mouth, tail, 0, true), ID, 0x6a625a)
+  vault.add(strip(mouth, tail, 1.1, false), ID, 0x5a5650)
+  // moulded ribs, and a lantern on a bracket between each pair
+  for (let i = mouth + 8; i < tail - 4; i += 9) {
+    trim.add(strip(i, i + 1, -0.45, true), ID, 0x8a8078)
+    const p = cel.samples[i]!, r = cel.rights[i]!, t = cel.tangents[i]!, hw = cel.widths[i]! / 2, yaw = Math.atan2(-t.x, -t.z)
+    for (const q of [i, i + 1]) {
+      // the rib's two faces
+      const pp = cel.samples[q]!, rr = cel.rights[q]!, fp: number[] = [], fi: number[] = []
+      for (let n = 0; n <= SEC; n++) for (const o of [-0.45, 0.1]) { const [x, y] = section(n, hw, o); fp.push(pp.x + rr.x * x, pp.y + y, pp.z + rr.z * x) }
+      for (let n = 0; n < SEC; n++) { const o = n * 2; fi.push(o, o + 1, o + 2, o + 1, o + 3, o + 2) }
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3))
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array((fp.length / 3) * 2), 2))
+      g.setIndex(fi)
+      g.computeVertexNormals()
+      trim.add(g, ID, 0x7a7068)
+    }
+    const li = Math.min(tail - 1, i + 5), lp = cel.samples[li]!, lr = cel.rights[li]!
+    for (const sd of [-1, 1]) {
+      const x = lp.x + lr.x * sd * (hw + 1.1), z = lp.z + lr.z * sd * (hw + 1.1)
+      trim.box(0.5, 0.12, 0.12, x + lr.x * sd * 0.2, lp.y + 4, z + lr.z * sd * 0.2, 0x1c1a1a, yaw)
+      trim.box(0.5, 0.1, 0.5, x, lp.y + 3.95, z, 0x1c1a1a, yaw)
+      trim.box(0.5, 0.1, 0.5, x, lp.y + 3.2, z, 0x1c1a1a, yaw)
+      lamps.box(0.34, 0.66, 0.34, x, lp.y + 3.57, z, 0xffffff, yaw)
+    }
+    void p
+  }
+  // a stone floor under the road, out past both mouths
+  for (let i = Math.max(0, mouth - 5); i <= Math.min(cel.count - 1, tail + 5); i += 2) {
+    const p = cel.samples[i]!, t = cel.tangents[i]!, yaw = Math.atan2(-t.x, -t.z)
+    vault.box(cel.widths[i]! + 3.4, 0.8, 4.6, p.x, p.y - 0.85, p.z, 0x4a4640, yaw)
+  }
+  // a gatehouse at each end: a wall with the arch through it between two square towers
+  for (const [e, dir, tall] of [[mouth, 1, 11], [tail, -1, 8.6]] as const) {
+    const p = cel.samples[e]!, r = cel.rights[e]!, t = cel.tangents[e]!, hw = cel.widths[e]! / 2, yaw = Math.atan2(-t.x, -t.z)
+    const ox = t.x * dir * 0.6, oz = t.z * dir * 0.6
+    // the face: from the arch out to a straight-topped wall, front and back
+    const W = hw + 3.4, H = tall - 2
+    for (const face of [-1.2, 1.2]) {
+      const fp: number[] = [], fu: number[] = [], fi: number[] = []
+      for (let n = 0; n <= SEC; n++) {
+        const [x, y] = section(n, hw, 0)
+        // out to the outer edge: straight up the sides, along the top
+        let ex: number, ey: number
+        if (n === 0 || n === SEC) { ex = Math.sign(x) * W; ey = -1.4 } else {
+          const a = Math.PI * (1 - (n - 1) / (SEC - 2)), s2 = Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)))
+          ex = (Math.cos(a) / s2) * W; ey = 3.2 + (Math.sin(a) / s2) * (H - 3.2)
+        }
+        for (const [qx, qy] of [[x, y], [ex, ey]] as const) {
+          fp.push(p.x + ox + r.x * qx + t.x * face, p.y + qy, p.z + oz + r.z * qx + t.z * face)
+          fu.push(qx * 0.2, qy * 0.2)
+        }
+      }
+      for (let n = 0; n < SEC; n++) { const o = n * 2; fi.push(o, o + 1, o + 2, o + 1, o + 3, o + 2) }
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3))
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(fu, 2))
+      g.setIndex(fi)
+      g.computeVertexNormals()
+      vault.add(g, ID, 0x6a645c)
+    }
+    // inside of the arch through the wall, its coping, battlements and keystone
+    trim.box(W * 2, 0.6, 3.2, p.x + ox, p.y + H + 0.2, p.z + oz, 0x7a746a, yaw)
+    for (let q = -W + 0.8; q <= W - 0.8; q += 2) trim.box(1.1, 1, 2.6, p.x + ox + r.x * q, p.y + H + 1, p.z + oz + r.z * q, 0x6e685e, yaw)
+    trim.box(1.3, 1.8, 3, p.x + ox, p.y + 7.3, p.z + oz, 0x8a8278, yaw)
+    for (const sd of [-1, 1]) {
+      const x = p.x + ox + r.x * sd * (hw + 4.4), z = p.z + oz + r.z * sd * (hw + 4.4)
+      if (!clearOfMain(x, z, 3)) continue
+      vault.box(3.6, tall + 4, 4.4, x, p.y + tall / 2 - 2, z, 0x605a52, yaw)
+      trim.box(4.2, 0.6, 5, x, p.y + tall + 0.2, z, 0x7a746a, yaw)
+      roofs.add(new THREE.ConeGeometry(3.3, 4.6, 4), trs(x, p.y + tall + 2.7, z, yaw + Math.PI / 4), 0x2a2c34)
+      // a lantern on its front
+      const fx = x - t.x * dir * 2.5 - r.x * sd * 0.6, fz = z - t.z * dir * 2.5 - r.z * sd * 0.6
+      trim.box(0.7, 0.14, 0.7, fx, p.y + 5.1, fz, 0x1c1a1a, yaw)
+      lamps.box(0.46, 0.9, 0.46, fx, p.y + 4.55, fz, 0xffffff, yaw)
+      w.addBox(x, z, 1.8, 2.2, yaw)
+    }
+  }
+  // solid masonry between the vault and the house that stands on it
+  vault.box(HOUSE.x1 - HOUSE.x0, 5, 19, 0, 10, -227, 0x57534e)
+  const stoneMat = surface('stone', { rough: 0.9 })
+  stoneMat.side = THREE.DoubleSide
+  // (deep under the house no moonlight reaches it: the stone carries a little of its own, so the way reads)
+  stoneMat.emissive.set(0x2c2016)
+  for (const m of [place(k, vault, stoneMat), place(k, trim, stoneMat), place(k, roofs, surface('stone', { rough: 0.6 }))]) m.userData['keep'] = true
+  const lm = new THREE.Mesh(lamps.build(), glow(3.4, 2, 0.8))
+  lm.userData['keep'] = true
+  root.add(lm)
   // the house's walls and towers stand on the ground over the vault: they
   // block cars up there, never a car driving through the cellar beneath
   for (let i = 0; i < cel.count; i += 3) {
@@ -515,9 +619,20 @@ function cellar(k: BuildKit, cel: Circuit): void {
     }
   }
   const pool = softDot()
-  for (let i = 0; i < cel.count; i += 20) {
+  // candlelight lying on the floor all the way through, and a lit line down each edge
+  const edge = new Mesher()
+  for (let i = 0; i < cel.count; i += 2) {
     if (!cel.tunnel[i]) continue
-    const p = cel.samples[i]!, r = cel.rights[i]!, sd = (i / 20) % 2 ? 1 : -1, R = cel.widths[i]! / 2 + 1.2
+    const p = cel.samples[i]!, r = cel.rights[i]!, t = cel.tangents[i]!, h = cel.widths[i]! / 2 - 0.2, yaw = Math.atan2(-t.x, -t.z)
+    for (const sd of [-1, 1]) edge.box(0.2, 0.12, 3.4, p.x + r.x * sd * h, p.y + 0.1, p.z + r.z * sd * h, 0xffffff, yaw)
+    if (i % 6 === 0) glowStreak(k, p.x, p.y + 0.12, p.z, yaw, new THREE.Color(1, 0.62, 0.3).multiplyScalar(0.4), 22, 17)
+  }
+  const em = new THREE.Mesh(edge.build(), glow(2.6, 1.5, 0.6))
+  em.userData['keep'] = true
+  root.add(em)
+  for (let i = 0; i < cel.count; i += 10) {
+    if (!cel.tunnel[i]) continue
+    const p = cel.samples[i]!, r = cel.rights[i]!, sd = (i / 10) % 2 ? 1 : -1, R = cel.widths[i]! / 2 + 1.2
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: pool, color: 0xffa040, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }))
     sp.position.set(p.x + r.x * sd * R, p.y + 3, p.z + r.z * sd * R)
     sp.scale.setScalar(9)
@@ -584,7 +699,7 @@ function mazeShift(k: BuildKit, maze: Circuit): void {
     root.add(m)
     const solid: Solid = { x: p.x, z: p.z, r: bw, hx: bw / 2, hz: 1.6, cos: Math.cos(yaw), sin: Math.sin(yaw), top: -1e6 }
     w.movers.push(solid)
-    return { m, solid, p, r, bw, half, side: 1 }
+    return { i, m, solid, p, r, bw, half, side: 1 }
   })
   let lap = -1, grow = 1, seed = 7
   k.onFrame((f) => {
@@ -596,6 +711,7 @@ function mazeShift(k: BuildKit, maze: Circuit): void {
     }
     grow = Math.min(1, grow + f.dt * 0.6)
     for (const b of blocks) {
+      for (const o of f.racers) { const a = b.i - o.racer.pi; if (o.racer.path === maze && a > -3 && a < 50) o.racer.lineHint = -b.side * b.half * 0.6 }
       // flush with the edge: the open half is a clear lane and a bit
       const lat = b.side * (b.half - b.bw / 2 + 0.6)
       const x = b.p.x + b.r.x * lat, z = b.p.z + b.r.z * lat
@@ -635,7 +751,7 @@ function longGallery(k: BuildKit): (f: FrameInfo) => void {
     for (let q = 0; q < 16; q++) { g.beginPath(); g.ellipse((q % 4) * W / 4 + W / 8, Math.floor(q / 4) * H / 4 + H / 8, 9, 14, 0, 0, 6.3); g.fill() }
   })
   wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping
-  wallTex.repeat.set(16, 6)
+  wallTex.repeat.set(16, 10)
   const vault = new THREE.Mesh(new THREE.CylinderGeometry(S, S, len, 48, 1, true), new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.85, side: THREE.DoubleSide }))
   vault.rotation.x = Math.PI / 2
   vault.position.set(x, ay, zc)
@@ -650,7 +766,9 @@ function longGallery(k: BuildKit): (f: FrameInfo) => void {
   for (const ez of [z0, z1]) {
     for (let q = 0; q < 24; q++) {
       const a = (q / 24) * Math.PI * 2
-      ends.box(3.4, 3.4, 1.2, x + Math.cos(a) * (S - 1.6), ay + Math.sin(a) * (S - 1.6), ez, 0x5a5650, 0, a)
+      // (outside the bore all the way round: set inside it the stones stood as a
+      // lip across the road going in, and a wall for anyone coming out high)
+      ends.box(3.4, 2.2, 1.2, x + Math.cos(a) * (S + 1.3), ay + Math.sin(a) * (S + 1.3), ez, 0x5a5650, 0, a + Math.PI / 2)
     }
     ends.box(S * 2 + 4, 4, 2, x, ay + S + 1, ez, 0x4a4640)
     ends.add(new THREE.ConeGeometry(4, 5, 4), trs(x, ay + S + 5, ez, Math.PI / 4), 0x3a3a40)
@@ -731,8 +849,15 @@ function longGallery(k: BuildKit): (f: FrameInfo) => void {
     pieces.push({ obj: g, gate, at, laps, half })
   }
   // lap 1: a dining table and a chandelier or two; lap 2 more; last lap the lot, shuffled round
+  // (the first stretch, kept lighter so you can settle in)
+  add('chandelier', 128, Math.PI, [1, 2, 3])
+  add('clock', 104, Math.PI / 2, [2, 3])
+  add('table', 78, Math.PI * 0.5, [1, 2])
+  add('table', 78, 0, [3])
+  add('chandelier', 46, Math.PI, [2, 3])
+  add('clock', 24, -Math.PI / 2, [3])
   add('table', -24, 0, [1, 2, 3])
-  add('chandelier', z0 - 20, Math.PI, [1, 2, 3])
+  add('chandelier', 160, Math.PI, [2, 3])
   add('table', -58, 0, [2, 3])
   add('clock', -40, Math.PI / 2, [2])
   add('clock', -40, -Math.PI / 2, [3])
@@ -742,8 +867,8 @@ function longGallery(k: BuildKit): (f: FrameInfo) => void {
   add('chandelier', -92, Math.PI, [1, 3])
   add('table', -98, -Math.PI * 0.55, [3])
   // warm light inside so the hall reads
-  for (const z of [z0 - 30, zc, z1 + 30]) {
-    const l = new THREE.PointLight(0xffb070, 60, 60, 1.6)
+  for (const z of [z0 - 30, z0 - 115, z1 + 115, z1 + 30]) {
+    const l = new THREE.PointLight(0xffb070, 80, 75, 1.6)
     l.position.set(x, ay, z)
     root.add(l)
   }

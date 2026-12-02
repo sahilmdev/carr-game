@@ -211,16 +211,64 @@ export class World {
       if (roadY[k]! - under[k]! < 6) h = Math.min(h, under[k]! - 0.45)
       this.heights[k] = h
     }
+    // last check, every few metres across every road on the ground: no cell
+    // round it may stand above the surface there (half-pipes, steep banks)
+    for (const c of this.circuit.all) for (let s = 0; s < c.count; s++) {
+      if (c.raised[s] || c.tube[s] || Math.abs(c.tilt(s)) > 0.1) continue
+      const half = c.widths[s]! / 2
+      for (let lat = -half - 1; lat <= half + 1; lat += 2) {
+        c.at(s, lat, -0.35, edgeP)
+        const gi = Math.floor((edgeP.x - this.x0) / CELL), gj = Math.floor((edgeP.z - this.z0) / CELL)
+        for (let a = 0; a <= 1; a++) for (let b = 0; b <= 1; b++) {
+          const i = gi + a, j = gj + b
+          if (i < 0 || j < 0 || i >= this.nx || j >= this.nz) continue
+          const k = j * this.nx + i, h = this.heights[k]!
+          // (ground that belongs to another road well above stays)
+          if (h > edgeP.y && h - edgeP.y < 5) this.heights[k] = edgeP.y
+        }
+      }
+    }
+    // over a tunnel the ground must clear the bore: where the hill is low (at
+    // a mountain's foot) it came down through the tunnel's roof onto the road
+    for (const c of this.circuit.all) for (let s = 0; s < c.count; s++) {
+      if (!c.tunnel[s] || def.tunnelHill === false) continue
+      const p = c.samples[s]!, half = c.widths[s]! / 2, reach = half + 4, top = p.y + half + 9
+      const i0 = Math.max(0, Math.floor((p.x - reach - this.x0) / CELL)), i1 = Math.min(this.nx - 1, Math.ceil((p.x + reach - this.x0) / CELL))
+      const j0 = Math.max(0, Math.floor((p.z - reach - this.z0) / CELL)), j1 = Math.min(this.nz - 1, Math.ceil((p.z + reach - this.z0) / CELL))
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const k = j * this.nx + i
+        if (Math.hypot(this.x0 + i * CELL - p.x, this.z0 + j * CELL - p.z) > reach) continue
+        if (this.roadDist[k]! < 4) continue // ground that carries another road stays where it is
+        this.heights[k] = Math.max(this.heights[k]!, top)
+      }
+    }
+    // a glass tube out in the open: no hill or reef may rise through its walls
+    for (const c of this.circuit.all) for (let s = 0; s < c.count; s++) {
+      if (!c.tube[s] || c.tunnel[s]) continue
+      const p = c.samples[s]!, reach = c.tube[s]! + 5
+      const i0 = Math.max(0, Math.floor((p.x - reach - this.x0) / CELL)), i1 = Math.min(this.nx - 1, Math.ceil((p.x + reach - this.x0) / CELL))
+      const j0 = Math.max(0, Math.floor((p.z - reach - this.z0) / CELL)), j1 = Math.min(this.nz - 1, Math.ceil((p.z + reach - this.z0) / CELL))
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        if (Math.hypot(this.x0 + i * CELL - p.x, this.z0 + j * CELL - p.z) > reach) continue
+        const k = j * this.nx + i
+        this.heights[k] = Math.min(this.heights[k]!, p.y - 1.2)
+      }
+    }
     // raised road isn't carved, but the ground must never poke up through it,
     // nor up into the flight path over a jump
     for (const c of this.circuit.all) for (let s = 0; s < c.count; s++) {
-      if (!c.raised[s] || c.tunnel[s]) continue
+      const house = def.tunnelHill === false && !!c.tunnel[s]
+      if (!c.raised[s] || (c.tunnel[s] && !house)) continue
       const gap = !!c.gap[s]
       const under = gap ? 5 : 1.2
-      const p = c.samples[s]!, half = c.widths[s]! / 2 + 2
+      const p = c.samples[s]!, half = c.widths[s]! / 2 + (house ? 5 : 2)
       // under a jump the ground falls away in a ragged, sloping hollow, not a
       // neat box-shaped trench
-      const reachR = gap ? half + 9 : half
+      // a raised side road (a shortcut bridge) keeps the hills well back from
+      // both its edges, not just from under it: rock crowding the deck looked
+      // like a mountain spilling onto the road at the shortcut's ends
+      const side = !gap && c !== this.circuit ? 7 : 0
+      const reachR = gap ? half + 9 : half + side
       const i0 = Math.max(0, Math.floor((p.x - reachR - this.x0) / CELL)), i1 = Math.min(this.nx - 1, Math.ceil((p.x + reachR - this.x0) / CELL))
       const j0 = Math.max(0, Math.floor((p.z - reachR - this.z0) / CELL)), j1 = Math.min(this.nz - 1, Math.ceil((p.z + reachR - this.z0) / CELL))
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
@@ -228,8 +276,11 @@ export class World {
         const d = Math.hypot(x - p.x, z - p.z)
         const k = j * this.nx + i
         if (!gap) {
-          if (d > half) continue
-          this.heights[k] = Math.min(this.heights[k]!, p.y - under)
+          if (d > half + side) continue
+          // under it flat; out to the side, a slope back up to the hill
+          const cap = p.y - under + Math.max(0, d - half) * (side ? 0.9 : 0)
+          if (d > half + 2.5 && this.roadDist[k]! < 2.5) continue // ground under another road stays
+          this.heights[k] = Math.min(this.heights[k]!, cap)
           continue
         }
         // never from under the road leading up to the lip, or it would float
@@ -280,6 +331,28 @@ export class World {
     return (h[k]! * (1 - u) + h[k + 1]! * u) * (1 - v) + (h[k + this.nx]! * (1 - u) + h[k + this.nx + 1]! * u) * v
   }
 
+  /**
+   * The lower of the two ways a grid cell can be split into triangles: whichever
+   * the ground mesh uses, a small thing set at this height never floats above it.
+   */
+  terrainLow(x: number, z: number): number {
+    const fx = (x - this.x0) / CELL, fz = (z - this.z0) / CELL
+    const i = THREE.MathUtils.clamp(Math.floor(fx), 0, this.nx - 2), j = THREE.MathUtils.clamp(Math.floor(fz), 0, this.nz - 2)
+    const u = THREE.MathUtils.clamp(fx - i, 0, 1), v = THREE.MathUtils.clamp(fz - j, 0, 1)
+    const h = this.heights, k = j * this.nx + i
+    const a = h[k]!, b = h[k + 1]!, c = h[k + this.nx]!, d = h[k + this.nx + 1]!
+    // split a-d
+    const t1 = u > v ? a + (b - a) * u + (d - b) * v : a + (c - a) * v + (d - c) * u
+    // split b-c
+    const t2 = u + v < 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v)
+    return Math.min(t1, t2, this.terrainAt(x, z))
+  }
+
+  /** Standing in water shallow enough to drive through. */
+  wading(x: number, z: number, y: number): boolean {
+    return y < this.sea + 0.15 && y > this.sea - 1.1 && !!this.def.wade?.(x, z)
+  }
+
   /** True at the outer limit of the map. */
   outside(x: number, z: number): boolean {
     const m = 30
@@ -310,14 +383,14 @@ export class World {
   }
 
   /** A round solid: tree trunk, pillar, lamp post. */
-  addPost(x: number, z: number, r: number, top = 1e6): void {
-    this.put(this.solids, x, z, r + 2, { x, z, r, top })
+  addPost(x: number, z: number, r: number, top = 1e6, floor?: number): void {
+    this.put(this.solids, x, z, r + 2, { x, z, r, top, floor })
   }
 
   /** A solid box: building, wall. `yaw` turns it about its centre. */
-  addBox(x: number, z: number, hx: number, hz: number, yaw = 0, top = 1e6): void {
+  addBox(x: number, z: number, hx: number, hz: number, yaw = 0, top = 1e6, floor?: number): void {
     const r = Math.hypot(hx, hz)
-    this.put(this.solids, x, z, r + 2, { x, z, r, hx, hz, cos: Math.cos(yaw), sin: Math.sin(yaw), top })
+    this.put(this.solids, x, z, r + 2, { x, z, r, hx, hz, cos: Math.cos(yaw), sin: Math.sin(yaw), top, floor })
   }
 
   addBreakable(b: Breakable): void {

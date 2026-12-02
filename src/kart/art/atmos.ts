@@ -62,6 +62,9 @@ export function installAtmosphere(): void {
       float fogDy = fogK * fogRay.y;
       float fogSpan = abs(fogDy) > 0.002 ? (1.0 - exp(-fogDy)) / fogDy : 1.0;
       float fogAmount = 1.0 - exp(-uAtmos.x * fogStart * fogSpan * fogDist);
+      // clear air close to you: the haze builds with distance, so the road and
+      // scenery near the car keep their full colour and contrast
+      fogAmount *= 0.55 + 0.45 * smoothstep(20.0, 180.0, fogDist);
       float fogSunAmt = pow(max(dot(fogRay / max(fogDist, 0.001), uAtmosSun), 0.0), 6.0) * uAtmos.w;
       gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(fogColor, uAtmosTint, fogSunAmt), clamp(fogAmount, 0.0, 1.0));
     #endif`

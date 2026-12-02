@@ -86,9 +86,10 @@ const STREET = 0.5
  */
 export const cranes: TrackDef = {
   id: 'cranes',
+  biome: 'urban',
   name: 'Skyline Cranes',
   news: ['LOADS SWINGING LOW', 'HIGH WIND ON THE ROOFS'],
-  weather: ['rain', 'fog'],
+  weather: ['fog'],
   ambience: 'city',
   width: 16,
   bank: 2,
@@ -127,16 +128,16 @@ export const cranes: TrackDef = {
   [-113.6, 40, -489.9, { raised: true }],
   [-241.4, 47, -454.4, { raised: true, deck: 'steel' }],
   [-340.8, 55, -397.6, { raised: true, deck: 'steel' }],
-  [-411.8, 62, -312.4, { raised: true, items: true }],
-  [-433.1, 62, -248.5, { raised: true, pad: 0, rail: '' }],
+  [-416, 62, -316, { raised: true, w: 22, items: true }],
+  [-433.1, 62, -248.5, { raised: true, pad: 0, w: 24 }],
   [-434.1, 63, -236.5, { gap: true, glide: true }],
   [-436.1, 55, -186.5, { gap: true, glide: true }],
   [-438.1, 47, -136.5, { gap: true, glide: true }],
-  [-439.1, 41, -104.5, { gap: true, glide: true }],
-  [-440.1, 36, -72.5, { raised: true, w: 28 }],
+  [-439.1, 39, -114, { gap: true, glide: true }],
+  [-440.1, 34, -88, { raised: true, w: 28 }],
   [-408.0, 32, 112.0, { raised: true, w: 20 }],
-  [-355.0, 30, 241.4, { raised: true }],
-  [-345.0, 24, 345.0, { raised: true, deck: 'steel' }],
+  [-402, 30, 250, { raised: true }],
+  [-376, 24, 372, { raised: true, deck: 'steel' }],
   [-262.0, 22, 382.0, { raised: true }],
   [-200.0, 27, 322.0, { raised: true, deck: 'steel' }],
   ],
@@ -238,21 +239,27 @@ export const cranes: TrackDef = {
     }
     towers.forEach((t, q) => { if (!t.empty) place(k, t, glass[q]!) })
     place(k, roofs, surface('concrete'))
-    // scaffolding: tubes and boards under the wooden decks
+    // scaffolding: tubes and boards under the wooden decks (never standing
+    // on another road where a shortcut meets it)
+    const pr = { i: -1, lat: 0, y: 0 }
+    const onOther = (own: typeof c, x: number, z: number, y: number): boolean => k.circuit.all.some((o) => o !== own && o.roadAt(x, z, y + 2, pr) && pr.i >= 0 && Math.abs(pr.lat) < o.widths[pr.i]! / 2 + 1.5 && Math.abs(pr.y - y) < 3)
     for (const c of paths) for (let i = 0; i < c.count; i += 4) {
       if (c.deck[i] !== 2 || c.gap[i]) continue
       const p = c.samples[i]!, r = c.rights[i]!, half = c.widths[i]! / 2
       for (const s of [-1, -0.33, 0.33, 1]) {
         const x = p.x + r.x * s * half, z = p.z + r.z * s * half
+        if (onOther(c, x, z, p.y)) continue
         scaff.post(0.08, 0.08, p.y - STREET, x, STREET, z, 0x9aa0a8, 5)
         if (Math.abs(s) === 1) w.addPost(x, z, 0.25, p.y - 1.2)
       }
-      for (let y = STREET + 2; y < p.y - 1; y += 2.2) {
+      // (no cross-bracing where the deck lies over another road: its top bar ran across that road's lanes)
+      const over = [-1, 0, 1].some((s) => onOther(c, p.x + r.x * s * half, p.z + r.z * s * half, p.y))
+      if (!over) for (let y = STREET + 2; y < p.y - 1; y += 2.2) {
         scaff.bar(new THREE.Vector3(p.x - r.x * half, y, p.z - r.z * half), new THREE.Vector3(p.x + r.x * half, y, p.z + r.z * half), 0.05, 0x9aa0a8, 4)
         if (i % 8 === 0) scaff.bar(new THREE.Vector3(p.x - r.x * half, y, p.z - r.z * half), new THREE.Vector3(p.x + r.x * half, y + 2.2, p.z + r.z * half), 0.04, 0x9aa0a8, 4)
       }
       // safety netting on the outside
-      for (const s of [-1, 1]) scaff.box(0.05, 2.6, 8.2, p.x + r.x * s * (half + 0.6), p.y - 0.4, p.z + r.z * s * (half + 0.6), 0x3a6a3a, Math.atan2(-c.tangents[i]!.x, -c.tangents[i]!.z))
+      for (const s of [-1, 1]) if (!onOther(c, p.x + r.x * s * (half + 0.6), p.z + r.z * s * (half + 0.6), p.y)) scaff.box(0.05, 2.6, 8.2, p.x + r.x * s * (half + 0.6), p.y - 0.4, p.z + r.z * s * (half + 0.6), 0x3a6a3a, Math.atan2(-c.tangents[i]!.x, -c.tangents[i]!.z))
     }
     place(k, scaff, surface('metal', { rough: 0.5 }))
     // the jump lips, striped like a hoarding
@@ -332,7 +339,8 @@ export const cranes: TrackDef = {
       for (let q = y0; q < top; q += 3) mast.bar(new THREE.Vector3(mx - 1.3, q, mz - 1.3), new THREE.Vector3(mx + 1.3, q + 3, mz + 1.3), 0.08, 0xe8b820, 4)
       place(k, mast, surface('paint', { metal: 0.5, rough: 0.45 }))
       w.addPost(mx, mz, 2, top - 2)
-      const cab = new THREE.Mesh(new Mesher().box(4, 3, 4, 0, -3, 0, 0x30343c).box(1.2, 14, 1.2, 0, 7, 0, 0xe8b820).build(), surface('paint', { metal: 0.5, rough: 0.45 }))
+      const cab = new THREE.Mesh(// (the slewing frame arches over the deck: its post stood in the middle of the road)
+        new Mesher().box(4, 3, 4, 0, -4.4, 0, 0x30343c).box(0.9, 11, 0.9, -6, 4, 0, 0xe8b820).box(0.9, 11, 0.9, 6, 4, 0, 0xe8b820).box(12.9, 1, 1, 0, 9.4, 0, 0xe8b820).box(1.2, 5, 1.2, 0, 12, 0, 0xe8b820).build(), surface('paint', { metal: 0.5, rough: 0.45 }))
       root.add(cab)
       let ph = 0
       k.onFrame((f) => {
@@ -370,12 +378,14 @@ export const cranes: TrackDef = {
         const sweep = active ? Math.sin(f.time * 0.45 + s.ph) : 0.6 + Math.sin(f.time * 0.2 + s.ph) * 0.2
         // the hook's distance from the road's centre, on the crane's side
         // never past the middle of the road: the far lane always stays open
-        const L = active ? THREE.MathUtils.lerp(s.reach - 6, c.widths[s.i]! * 0.12, (sweep + 1) / 2) : s.reach - 6 + sweep * 2
+        const L = active ? THREE.MathUtils.lerp(s.reach - 6, 7 + c.widths[s.i]! * 0.02, (sweep + 1) / 2) : s.reach - 6 + sweep * 2
         const side = s.lap === 3 ? -1 : 1
         const hx = p.x + r.x * side * L, hz = p.z + r.z * side * L
         const drop = active ? p.y + 1.1 : p.y + 16
         const top = s.top.position
         s.top.rotation.y = Math.atan2(-(hz - top.z), hx - top.x)
+        // everyone but you knows to pass on the open side
+        if (active) for (const o of f.racers) { const a = s.i - o.racer.pi; if (o.racer.path === c && a > -3 && a < 90) o.racer.lineHint = -side * (c.widths[s.i]! / 2 - 2.6) }
         const beamY = THREE.MathUtils.lerp(s.beam.position.y || drop, drop, Math.min(1, f.dt * 0.8))
         s.beam.position.set(hx, beamY, hz)
         s.beam.rotation.y = Math.atan2(-t.x, -t.z) + Math.PI / 2
@@ -447,10 +457,10 @@ function craneLift(k: BuildKit, lift: Circuit): void {
   const v = new THREE.Vector3()
   let ph = 0
   k.onFrame((f) => {
-    const cycle = f.lap >= 2 ? 13 : 15
+    const cycle = f.lap >= 2 ? 15 : 17
     ph = (ph + f.dt) % cycle
     // down 4 s, up over 2 s, held 7 s (6 from lap 2), down over 2 s
-    const held = f.lap >= 2 ? 6 : 7
+    const held = f.lap >= 2 ? 8 : 9
     const u = ph < cycle - held - 4 ? 0 : ph < cycle - held - 2 ? (ph - (cycle - held - 4)) / 2 : ph < cycle - 2 ? 1 : 1 - (ph - (cycle - 2)) / 2
     const e = u * u * (3 - 2 * u)
     const front = lip.y + (land.y - lip.y) * e
@@ -470,7 +480,9 @@ function craneLift(k: BuildKit, lift: Circuit): void {
     lampMat.color.setRGB(u >= 1 ? (warn && Math.sin(f.time * 14) > 0 ? 5 : 0.3) : 4, u >= 1 ? (warn ? 0.6 : 3) : 0.4, 0.3)
     // the gate is open from just before the deck is fully up until well
     // before it drops: anyone through the gate makes it over
-    const open = (u > 0.7 && ph < cycle - held - 2 + 0.1) || (u >= 1 && upFor > 4.4)
+    const open = (u > 0.7 && ph < cycle - held - 2 + 0.1) || (u >= 1 && upFor > 5.2)
+    // rivals set off for it only when they will find it up: on the way to a lowered deck they keep to the main road
+    lift.join!.odds = (u > 0 && ph < cycle - 2 && (u < 1 || upFor > 8.2)) || ph > 1.2 && u === 0 ? 0.6 : 0
     armA += ((open ? 1.45 : 0) - armA) * Math.min(1, f.dt * 5)
     armPivot.rotation.z = -armA
     gate.top = armA < 0.6 ? gp.y + 6 : -1e6

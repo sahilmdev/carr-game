@@ -79,6 +79,8 @@ export function install(app: unknown): void {
     k.phase = 'look'
     const c = o.path ? k.circuit.branches[o.path - 1] : k.circuit, i = Math.floor(c.count * fr) % c.count
     const p = c.samples[i], t = c.tangents[i], r = c.rights[i], cam = k.gfx.camera
+    // (a race can leave the camera rolled: level it first)
+    cam.up.set(0, 1, 0)
     if (o.cam) cam.position.set(o.cam[0], o.cam[1], o.cam[2])
     else cam.position.set(p.x - t.x * (o.back ?? 10) + r.x * (o.side ?? 0), p.y + (o.h ?? 3.4), p.z - t.z * (o.back ?? 10) + r.z * (o.side ?? 0))
     const q = c.samples[Math.min(c.count - 1, i + (o.ahead ?? 20))]
@@ -104,7 +106,7 @@ export function install(app: unknown): void {
     await load(id)
     const probe = { i: -1, lat: 0, y: 0 }
     const v = new THREE.Vector3(), m4 = new THREE.Matrix4(), box = new THREE.Box3()
-    const groups = new Map<string, { name: string; type: string; color: string; n: number; at: number[][] }>()
+    const groups = new Map<string, any>()
     // a point sitting on a road, between just above the surface and car height
     const onRoad = (x: number, y: number, z: number): number[] | null => {
       for (let b = 0; b < k.circuit.all.length; b++) {
@@ -118,13 +120,16 @@ export function install(app: unknown): void {
     }
     const note = (o: any, at: number[]) => {
       const mat = Array.isArray(o.material) ? o.material[0] : o.material
-      const g = groups.get(o.uuid) ?? { name: o.name || o.parent?.name || '', type: o.type, color: mat?.color ? '#' + mat.color.getHexString() : '', n: 0, at: [] as number[][] }
+      const chain: string[] = []; for (let p = o; p && chain.length < 5; p = p.parent) chain.push(p.name || p.type)
+      const g = groups.get(o.uuid) ?? { uuid: o.uuid, chain: chain.join('<'), geo: o.geometry?.type ?? '', name: o.name || o.parent?.name || '', type: o.type, color: mat?.color ? '#' + mat.color.getHexString() : '', n: 0, at: [] as number[][] }
       g.n++
       if (g.at.length < 4) g.at.push(at)
       groups.set(o.uuid, g)
     }
     const targets: any[] = []
-    k.root.traverse((o: any) => { if ((o.isMesh || o.isInstancedMesh) && o.visible) targets.push(o) })
+    // everything, shown or not: props near the camera only switch on as you drive up
+    const shown = (o: any) => { for (let p = o; p; p = p.parent) if (!p.visible && !p.isInstancedMesh) return false; return true }
+    k.root.traverse((o: any) => { if ((o.isMesh || o.isInstancedMesh) && (o.isInstancedMesh || shown(o))) targets.push(o) })
     let work = 0
     for (const o of targets) {
       o.updateMatrixWorld(true)
@@ -136,13 +141,25 @@ export function install(app: unknown): void {
           o.getMatrixAt(q, m4)
           box.copy(o.geometry.boundingBox).applyMatrix4(m4).applyMatrix4(o.matrixWorld)
           if (box.max.x - box.min.x > 80) continue
-          v.set((box.min.x + box.max.x) / 2, box.min.y, (box.min.z + box.max.z) / 2)
-          const at = onRoad(v.x, Math.max(box.min.y, v.y), v.z) ?? onRoad(v.x, (box.min.y + box.max.y) / 2, v.z)
+          if (m4.elements[0] === 0 && m4.elements[5] === 0 && m4.elements[10] === 0) continue // tidied away
+          // the middle and the four corners of its footprint (pulled in a little), at its foot and halfway up
+          const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2
+          const hx = (box.max.x - box.min.x) * 0.3, hz = (box.max.z - box.min.z) * 0.3
+          let at: number[] | null = null
+          for (const [dx, dz] of [[0, 0], [-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]]) {
+            at = onRoad(cx + dx!, box.min.y, cz + dz!) ?? onRoad(cx + dx!, (box.min.y + box.max.y) / 2, cz + dz!)
+            if (at) break
+          }
           if (at) note(o, at)
         }
       } else {
-        const step = Math.max(1, Math.floor(pos.count / 40000))
-        for (let q = 0; q < pos.count; q += step) {
+        // only vertices a drawn triangle still uses (the road carver drops triangles, not vertices)
+        // (and in an unindexed mesh, the carver folds a dropped triangle onto one corner: skip those)
+        const folded = (t: number) => { const a0 = t * 3; return pos.getX(a0) === pos.getX(a0 + 1) && pos.getX(a0) === pos.getX(a0 + 2) && pos.getZ(a0) === pos.getZ(a0 + 1) && pos.getZ(a0) === pos.getZ(a0 + 2) && pos.getY(a0) === pos.getY(a0 + 2) }
+        const used: number[] = o.geometry.index ? [...new Set<number>(o.geometry.index.array as Iterable<number>)] : Array.from({ length: pos.count }, (_, q) => q).filter((q) => !folded(Math.floor(q / 3)))
+        const step = Math.max(1, Math.floor(used.length / 40000))
+        for (let u = 0; u < used.length; u += step) {
+          const q = used[u]!
           v.fromBufferAttribute(pos, q).applyMatrix4(o.matrixWorld)
           const at = onRoad(v.x, v.y, v.z)
           if (at) note(o, at)
@@ -151,6 +168,25 @@ export function install(app: unknown): void {
       if (++work % 20 === 0) await new Promise((r) => setTimeout(r, 0))
     }
     return [...groups.values()].sort((a, b) => b.n - a.n)
+  }
+  /**
+   * A picture of each thing __clutter finds on a road (biggest first): shots
+   * named `<id>_c<n>`, from a little behind it along that road.
+   */
+  w.__clutShots = async (id: string, n = 6) => {
+    const list = await w.__clutter(id)
+    const out: string[] = []
+    let q = 0
+    for (const g of list) {
+      if (q >= n) break
+      const [b, fr, , h] = g.at[0]
+      // the start grid's own things (the cars waiting there) aren't scenery
+      if (b === 0 && fr < 0.16 && h >= 1) continue
+      await w.__shot(id, Math.max(0, fr - 0.012), `${id}_c${q}`, { path: b, back: 6, h: 2.6, ahead: 10 })
+      out.push(`${id}_c${q}: ${g.color} n${g.n} ${JSON.stringify(g.at[0])}`)
+      q++
+    }
+    return out
   }
   /**
    * Things you'd drive straight through: visible objects standing on or just
@@ -384,20 +420,126 @@ export function install(app: unknown): void {
     await fetch(`/__shot?name=${encodeURIComponent(name ?? 'sheet_' + id)}`, { method: 'POST', body: sh.toDataURL('image/jpeg', 0.75) })
     return 'ok'
   }
-  w.__race = async (id: string, opts: { laps?: number; diff?: string; apLevel?: number } = {}) => {
+  /** Drive a race and save what the chase camera sees each time the player passes one of these fractions of the lap (lap: how many have been started). */
+  w.__cap = async (id: string, fracs: number[], prefix: string, opts: { routes?: 'all' | 'none'; lap?: number } = {}) => {
+    await load(id)
+    k.noIntro = true
+    k.loop.stop()
+    await k.startRace(3, 'medium')
+    const Rival = k.rivals[0].constructor
+    const pick = opts.routes === 'all' ? () => 0 : () => 0.999
+    const ap = new Rival(k.player, { name: 'AP', pace: 1, mistakes: 0, bold: 0.4, color: 0, car: 'rotor' }, 'hard', pick)
+    ap.level = 1
+    k.driver = () => { if (opts.routes === 'all') k.car.nitro = Math.max(k.car.nitro, 0.5); ap.drive(1 / 60, 0); return { ...ap.input } }
+    const out: any[] = []
+    let T = 0, at = performance.now(), q = 0
+    const N = k.circuit.count
+    while (T < 200 && q < fracs.length) {
+      k.update(1 / 60, T); T += 1 / 60
+      const want = fracs[q]! + (opts.lap ?? 0)
+      if (k.phase === 'racing' && k.player.progress / N >= want) {
+        const p = k.car.position, cam = k.gfx.camera.position
+        out.push([fracs[q], Math.round(T), [p.x, p.y, p.z].map(Math.round), [cam.x, cam.y, cam.z].map(Math.round), Math.round(k.car.getSpeed()), k.player.path === k.circuit ? 'm' : k.player.path.join.name])
+        for (let n = 0; n < 3; n++) k.post.render(1 / 60)
+        const src = k.gfx.renderer.domElement, cv = document.createElement('canvas')
+        cv.width = 960; cv.height = Math.round(960 * src.height / src.width)
+        cv.getContext('2d')!.drawImage(src, 0, 0, cv.width, cv.height)
+        await fetch(`/__shot?name=${prefix}${q}`, { method: 'POST', body: cv.toDataURL('image/jpeg', 0.8) })
+        q++
+      }
+      if (performance.now() - at > 400) { await yieldNow(); at = performance.now() }
+    }
+    k.driver = null; k.exitRace(); k.loop.start()
+    return out
+  }
+  /** Race a track n times: where rivals fall (and how they were going just before), where anyone is hit or stuck, and who turns round. */
+  w.__audit = async (id: string, n = 2) => {
+    const out: any = { id, laps: [], falls: [], hits: {}, around: [] }
+    for (let q = 0; q < n; q++) {
+      await load(id)
+      k.noIntro = true
+      k.loop.stop()
+      await k.startRace(3, 'medium')
+      const Rival = k.rivals[0].constructor
+      const ap = new Rival(k.player, { name: 'AP', pace: 1, mistakes: 0, bold: 0.4, color: 0, car: 'rotor' }, 'hard', () => 0.999)
+      ap.level = 1
+      k.driver = () => { ap.drive(1 / 60, 0); return { ...ap.input } }
+      const N = k.circuit.count, hist = new Map<any, any[]>(), back = new Map<any, number>(), falls = new Map<any, number>(), hits = new Map<any, number>()
+      let T = 0, at = performance.now(), lap = 0, tick = 0
+      while (T < 240) {
+        k.update(1 / 60, T); T += 1 / 60
+        if (++tick % 6 === 0) for (const r of k.racers) {
+          const p = r.car.position, c = r.path, s = c.samples[r.pi], rt = c.rights[r.pi], t = c.tangents[r.pi]
+          const h = hist.get(r) ?? []; hist.set(r, h)
+          if (r.rescue <= 0) { h.push([+(r.pi / c.count).toFixed(3), Math.round((p.x - s.x) * rt.x + (p.z - s.z) * rt.z), Math.round(p.y - s.y), Math.round(r.car.getSpeed()), r.air ? 'air' : 'gnd', r.spin > 0 ? 'spin' : '']); if (h.length > 40) h.shift() }
+          const name = r.isPlayer ? 'AP' : r.name.slice(0, 5), where = (c === k.circuit ? 'm' : c.join.name.slice(0, 7)) + ' ' + (r.pi / c.count).toFixed(2)
+          if (r.falls > (falls.get(r) ?? 0)) { falls.set(r, r.falls); if (out.falls.length < 14) out.falls.push([name, where, 'half' + Math.round(c.widths[r.pi] / 2), h.filter((_: any, j: number) => j % 5 === 0).map((e: any) => e.join(','))]) }
+          if (r.crashes > (hits.get(r) ?? 0)) { hits.set(r, r.crashes); const kk = where + ' ' + r.lastHit + (r.isPlayer ? ' AP' : ''); (out.at ??= {})[kk] = [Math.round(p.x), Math.round(p.y - s.y), Math.round(p.z), Math.round((p.x - s.x) * rt.x + (p.z - s.z) * rt.z), r.lap]; out.hits[kk] = (out.hits[kk] ?? 0) + 1 }
+          const hd = r.car.heading, fw = -Math.sin(hd) * t.x - Math.cos(hd) * t.z
+          const b = fw < -0.3 && r.rescue <= 0 && !r.tubeC && !r.swingV && !r.looping && !r.twistC ? (back.get(r) ?? 0) + 0.1 : 0
+          back.set(r, b)
+          if (b > 0.75 && b < 0.86 && out.around.length < 10) out.around.push([name, where, h[h.length - 1].join(',')])
+        }
+        if (k.player.lap > lap) { lap = k.player.lap; out.laps.push(Math.round(k.player.lastLapMs / 100) / 10) }
+        if (k.phase === 'finished' || k.phase === 'idle') break
+        if (performance.now() - at > 400) { await yieldNow(); at = performance.now() }
+      }
+      out.riv = (out.riv ?? []).concat(k.racers.filter((r: any) => !r.isPlayer).map((r: any) => Math.round(r.progress / N * 100) / 100))
+      k.driver = null; k.exitRace(); k.loop.start()
+    }
+    out.hits = Object.entries(out.hits).filter((e: any) => e[1] > 3).sort((a: any, b: any) => b[1] - a[1]).slice(0, 6).map((e: any) => [...e, out.at[e[0]]])
+    delete out.at
+    return out
+  }
+  /** How long a shortcut takes against the main road, between the same two points. */
+  w.__cut = async (id: string, name: string, n = 2) => {
+    const out: any = { id, name, cut: [], main: [] }
+    for (let q = 0; q < n * 2; q++) {
+      await load(id); k.noIntro = true; k.loop.stop(); await k.startRace(3, 'medium')
+      const Rival = k.rivals[0].constructor, N = k.circuit.count, take = q % 2 === 0
+      const ap = new Rival(k.player, { name: 'AP', pace: 1, mistakes: 0, bold: 0.4, color: 0, car: 'rotor' }, 'hard', () => 0.5)
+      ap.level = 1
+      const b = k.circuit.branches.find((x: any) => x.join.name === name)
+      k.driver = () => {
+        ap.drive(1 / 60, 0)
+        const d = (b.join.from - k.player.s + N) % N
+        if (k.player.path === k.circuit && d < 100) ap.route = take && !b.shut ? b : null
+        else if (ap.route !== b) ap.route = null
+        return { ...ap.input }
+      }
+      let T = 0, t0 = -1, on = false, was = 0, fell = 0, at = performance.now()
+      while (T < 260) {
+        k.update(1 / 60, T); T += 1 / 60
+        const s = k.player.s, a = (s - b.join.from + N) % N, z = (s - b.join.to + N) % N, len = (b.join.to - b.join.from + N) % N
+        if (a < 20 && (t0 < 0 || T - t0 > 30)) { t0 = T; on = false; fell = k.player.falls }
+        if (k.player.path === b) on = true
+        if (t0 > 0 && z < 20 && T - t0 > 2 && was >= len - 25) { (on ? out.cut : out.main).push(Math.round((T - t0) * 10) / 10 + (k.player.falls > fell ? 'F' : '')); t0 = -1 }
+        was = a
+        if (k.phase === 'finished' || k.phase === 'idle') break
+        if (performance.now() - at > 400) { await yieldNow(); at = performance.now() }
+      }
+      k.driver = null; k.exitRace(); k.loop.start()
+    }
+    return out
+  }
+  w.__race = async (id: string, opts: { laps?: number; diff?: string; apLevel?: number; routes?: 'all' | 'none' } = {}) => {
     await load(id)
     k.noIntro = true
     k.loop.stop()
     await k.startRace(opts.laps ?? 3, opts.diff ?? 'medium')
     const Rival = k.rivals[0].constructor
-    const ap = new Rival(k.player, { name: 'AP', pace: 1, mistakes: 0, bold: 0.4, color: 0, car: 'rotor' }, 'hard', Math.random)
+    // routes: 'all' takes every branch (nitro topped up for the ones that need a boost), 'none' keeps to the main road
+    const pick = opts.routes === 'all' ? () => 0 : opts.routes === 'none' ? () => 0.999 : Math.random
+    const ap = new Rival(k.player, { name: 'AP', pace: 1, mistakes: 0, bold: 0.4, color: 0, car: 'rotor' }, 'hard', pick)
     // a fixed skill for the stand-in player, so tuning the rivals' levels doesn't move it
     ap.level = opts.apLevel ?? 1
     const dt = 1 / 60
-    k.driver = () => { ap.drive(dt, 0); return { ...ap.input } }
+    k.driver = () => { if (opts.routes === 'all') k.car.nitro = Math.max(k.car.nitro, 0.5); ap.drive(dt, 0); return { ...ap.input } }
     let T = 0, lastLap = 0, chunkAt = performance.now()
     const fallAt: any[] = []
     const ev = k.events, rescued = ev.rescued
+    const crashAt: any[] = [], crash = ev.crash
+    ev.crash = (r: any, ...rest: any[]) => { if (r === k.player && crashAt.length < 20) crashAt.push([+(r.s / k.circuit.count).toFixed(3), r.path === k.circuit ? 'm' : r.path.join.name.slice(0, 6), Math.round(r.car.position.x), Math.round(r.car.position.z), Math.round(r.car.getSpeed())]); return crash.call(ev, r, ...rest) }
     ev.rescued = (r: any) => { if (fallAt.length < 12) fallAt.push([r.name.slice(0, 4), +(r.s / k.circuit.count).toFixed(3), Math.round(r.car.getSpeed()), r.path === k.circuit ? 'm' : r.path.join.name.slice(0, 4)]); rescued(r) }
     const res: any = { id, laps: [], nan: 0, finished: false, errors: [], maxAir: 0, paths: {} as Record<string, number> }
     const onErr = (e: ErrorEvent) => res.errors.push(String(e.message || e))
@@ -418,6 +560,8 @@ export function install(app: unknown): void {
     } catch (e) { res.errors.push(String((e as Error).stack || e).slice(0, 300)) }
     window.removeEventListener('error', onErr)
     ev.rescued = rescued
+    ev.crash = crash
+    res.crashAt = crashAt
     res.fallAt = fallAt
     res.maxAir = +res.maxAir.toFixed(2)
     res.crashes = k.player.crashes; res.falls = k.player.falls; res.hits = k.player.hits; res.tricks = k.player.tricks

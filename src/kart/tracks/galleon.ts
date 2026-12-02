@@ -15,6 +15,8 @@ const SHIPS = [
 ]
 const ISLET = { x: -196, z: -56, r: 58 }
 const GHOST = 0x6affc8
+/** The rope bridge's line off the headland. */
+const ROPE: [number, number, number][] = [[445, 27, 0], [412, 24, -40], [352, 14, -112], [312, 8, -168]]
 
 /** Tattered sailcloth, holed and frayed at the bottom. */
 function sailTexture(): THREE.CanvasTexture {
@@ -44,8 +46,21 @@ function sailTexture(): THREE.CanvasTexture {
  * Lap 2: the tide comes in over the causeway. Last lap: a phantom galleon
  * sails the bay, firing.
  */
+/** The road off the islet's cave to the west shore: shallow water either side of it. */
+const SHOAL: [number, number][] = [[-205, -60], [-200, -6], [-250, 50], [-330, 112]]
+function shoalDist(x: number, z: number): number {
+  let best = 1e9
+  for (let q = 0; q < SHOAL.length - 1; q++) {
+    const a = SHOAL[q]!, b = SHOAL[q + 1]!, ux = b[0] - a[0], uz = b[1] - a[1]
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * ux + (z - a[1]) * uz) / (ux * ux + uz * uz)))
+    best = Math.min(best, Math.hypot(x - a[0] - ux * t, z - a[1] - uz * t))
+  }
+  return best
+}
+
 export const galleon: TrackDef = {
   id: 'galleon',
+  biome: 'haunted',
   name: 'Ghost Galleon Bay',
   news: ['THE TIDE IS IN', 'THE PHANTOM GALLEON'],
   ambience: 'coast',
@@ -53,20 +68,23 @@ export const galleon: TrackDef = {
   bank: 2.2,
   shoulder: 9,
   accent: 0x4ad0b0,
+  // no swinging barriers on the side ways
+  booms: false,
   sea: 0,
-  water: { deep: 0x03141a, shallow: 0x0e3a3a, foam: 0x7ad8c0, waves: 1.1 },
+  wade: (x, z) => shoalDist(x, z) < 52,
+  water: { deep: 0x03141a, shallow: 0x0e3a3a, foam: 0x2c6a66, waves: 1.1 },
   rails: 'wood',
   piers: 'none',
-  road: { lines: 'plain', grime: 0x2a3a34, tone: 0.75, sheen: 0.5, kerb: false },
-  terrain: { layers: ['coast_sand_01', 'rock_pitted_mossy', 'brown_mud_leaves_01', 'grass'], tile: [16, 18, 10, 22], tints: [0x8a9a90, 0x7a8a84, 0x6a7468, 0x5a6a50] },
+  road: { lines: 'plain', grime: 0x2a3a34, tone: 0.75, sheen: 0.5, kerb: false, wood: 0.38 },
+  terrain: { layers: ['coast_sand_01', 'rock_pitted_mossy', 'brown_mud_leaves_01', 'grass'], tile: [16, 18, 10, 22], tints: [0xd4e6dc, 0xbcd0c8, 0xa4b4a4, 0x90a884] },
   look: {
-    tod: 'night', generatedSky: true, top: [0.01, 0.03, 0.04], horizon: [0.06, 0.18, 0.18], mix: 0.9, stars: 0.8,
+    tod: 'night', generatedSky: true, top: [0.012, 0.03, 0.075], horizon: [0.06, 0.2, 0.19], mix: 0.9, stars: 0.8,
     fog: [0.06, 0.16, 0.15], fogDensity: 0.0024, fogBase: 2, fogFall: 0.035, sunGlow: 0.3,
-    exposure: 1.6, sun: 1.35, hemi: 1.9, bloom: 0.6, wet: 0.6, headlights: 1, env: 0.8,
+    exposure: 1.6, sun: 8, hemi: 2.9, bloom: 0.6, wet: 0.6, headlights: 1, env: 0.8,
     grade: [0.95, 1.12, 0.004, 0.012, 0.012, 0.96, 1.04, 1.02, 0.4],
   },
   points: [
-    [0, 2.5, 0, { w: 18 }],
+    [0, 2.5, 0, { w: 18, rail: 'LR' }],
     [120, 2.5, -4, { pad: 0 }],
     [215, 2.4, 22],
     [275, 2.2, 75],
@@ -87,12 +105,12 @@ export const galleon: TrackDef = {
     [92, 8, -224, { raised: true, deck: 'wood', rail: '', pad: 0 }],
     [40, 10, -220, { raised: true, deck: 'wood', rail: '' }],
     [-4, 13, -210, { gap: true }],
-    [-44, 5, -198, { raised: true, deck: 'wood', rail: '' }],
-    [-90, 6, -182, { raised: true, deck: 'wood', rail: '', pad: 0 }],
-    [-118, 6, -158, { raised: true, deck: 'wood', rail: '', pad: 0 }],
+    [-44, 5, -198, { raised: true, deck: 'wood', rail: 'LR', w: 18 }],
+    [-90, 6, -182, { raised: true, w: 18, deck: 'wood', rail: 'LR', pad: 0 }],
+    [-118, 6, -158, { raised: true, w: 18, deck: 'wood', rail: 'LR', pad: 0 }],
     [-142, 9.3, -134, { gap: true }],
     [-161, 7.3, -115, { gap: true }],
-    [-190, 5.3, -86, { raised: true, w: 20 }],
+    [-190, 5.3, -86, { raised: true, w: 22, rail: 'LR' }],
     [-205, 4, -60],
     [-200, 3.6, -6, { items: true }],
     [-250, 1.8, 50],
@@ -105,7 +123,7 @@ export const galleon: TrackDef = {
     [-50, 20.3, 350],
     [-100, 11.4, 200],
     [-90, 2.2, 80],
-    [-40, 2.5, 22],
+    [-40, 2.5, 22, { rail: 'LR' }],
   ],
   branches: [
     {
@@ -119,11 +137,18 @@ export const galleon: TrackDef = {
     },
     {
       // the smugglers' tunnel, under the far corner of the west hills
-      name: "Smugglers' tunnel", from: 32, to: 36, odds: 0.4,
+      // (in and out on easy curves: it used to turn off and back on at right angles)
+      name: "Smugglers' tunnel", from: 31, to: 37, odds: 0.4,
       points: [
-        [-450, 13, 330, { tunnel: true, rail: 'LR', w: 13 }],
-        [-320, 12, 362, { tunnel: true, rail: 'LR', w: 13, items: true }],
-        [-180, 14, 352, { tunnel: true, rail: 'LR', w: 13 }],
+        [-458, 13, 244, { w: 14 }],
+        [-470, 12.5, 304, { tunnel: true, rail: 'LR', w: 14 }],
+        [-438, 10, 372, { tunnel: true, rail: 'LR', w: 14 }],
+        [-360, 8.5, 408, { tunnel: true, rail: 'LR', w: 14, items: true }],
+        [-288, 8, 384, { tunnel: true, rail: 'LR', w: 14 }],
+        [-254, 8, 322, { tunnel: true, rail: 'LR', w: 14 }],
+        [-212, 9, 296, { tunnel: true, rail: 'LR', w: 14 }],
+        [-164, 11, 300, { tunnel: true, rail: 'LR', w: 14 }],
+        [-128, 12.5, 258, { w: 14 }],
       ],
     },
   ],
@@ -140,7 +165,18 @@ export const galleon: TrackDef = {
     const head = 28 * smooth(150, 70, dh) + 16 * smooth(150, 110, dh)
     const islet = Math.max(0, 1 - Math.hypot((x - ISLET.x) / ISLET.r, (z - ISLET.z) / (ISLET.r * 1.3)))
     const far = smooth(820, 1100, Math.hypot(x + 20, z - 100)) * (30 + n * 80)
-    return Math.max(-14 + land * 16 + hills, -14 + head) + Math.pow(islet, 0.6) * 30 + far + n * 3
+    const h = Math.max(-14 + land * 16 + hills, -14 + head) + Math.pow(islet, 0.6) * 30 + far + n * 3
+    // the rope bridge leaves the headland through a wide cutting: its rock used to lean into the lane
+    let low = 1e9
+    for (let q = 0; q < ROPE.length - 1; q++) {
+      const a = ROPE[q]!, b = ROPE[q + 1]!
+      const ux = b[0] - a[0], uz = b[2] - a[2], t = Math.max(0, Math.min(1, ((x - a[0]) * ux + (z - a[2]) * uz) / (ux * ux + uz * uz)))
+      const d = Math.hypot(x - a[0] - ux * t, z - a[2] - uz * t)
+      low = Math.min(low, a[1] + (b[1] - a[1]) * t - 2 + Math.max(0, d - 15) * 0.7)
+    }
+    // a shelf of shallow water along the road after the cave
+    const sh = shoalDist(x, z)
+    return Math.max(Math.min(h, low), sh < 70 ? -0.55 + n * 0.25 - smooth(42, 70, sh) * 14 : -1e9)
   },
   splat(_x, _z, h, slope, roadDist, mix, tint) {
     const rock = smooth(0.5, 0.9, slope)
@@ -208,9 +244,9 @@ export const galleon: TrackDef = {
         let i = c.track(x, s.z, 0, c.count, s.deck)
         i = Math.max(0, i)
         const p = c.samples[i]!, r = c.rights[i]!, t = c.tangents[i]!, half = c.widths[i]! / 2
-        const mx = p.x + r.x * side * (half + 0.4), mz = p.z + r.z * side * (half + 0.4)
+        const mx = p.x + r.x * side * (half + 0.9), mz = p.z + r.z * side * (half + 0.9)
         si.post(0.55, 0.42, tall, mx, p.y - 0.5, mz, 0x2e241a, 10)
-        w.addPost(mx, mz, 0.7)
+        w.addPost(mx, mz, 0.5)
         // yards over the road, with torn sails hanging below them
         for (const yh of [tall * 0.5, tall * 0.8]) {
           const yaw = Math.atan2(-t.x, -t.z)
@@ -292,27 +328,40 @@ export const galleon: TrackDef = {
     const quay = new Mesher()
     for (let x = -60; x < 260; x += 6) quay.box(6.2, 6, 3, x, -1, -14 + Math.sin(x * 0.02) * 2, 0x4a4e4a)
     place(k, quay, surface('stone'))
-    const town = new Mesher(), roofs = new Mesher(), litWin: THREE.Matrix4[] = []
-    for (let q = 0; q < 140; q++) {
-      const x = q < 46 ? -80 + d.rand() * 360 : -480 + d.rand() * 420, z = q < 46 ? 30 + d.rand() * 120 : 140 + d.rand() * 340
-      if (d.roadGap(x, z) < 12 || w.blocked(x, z, 7)) continue
-      const y = w.terrainAt(x, z), wd = 7 + d.rand() * 5, dp = 6 + d.rand() * 4, h = 6 + d.rand() * 7, yaw = (d.rand() - 0.5) * 0.4
-      town.box(wd, h, dp, x, y + h / 2, z, [0x5a5248, 0x4e4a44, 0x625a50][q % 3]!, yaw)
-      roofs.add(new THREE.CylinderGeometry(1, 1, 1, 3), trs(x, y + h + 2, z, yaw, new THREE.Vector3(4, wd + 0.6, dp / 2 + 0.6), 0, Math.PI / 2), 0x2a2a30)
-      for (let wv = 0; wv < 3; wv++) if (d.rand() < 0.45) litWin.push(trs(x + (wv - 1) * wd * 0.3, y + 2.4 + (wv % 2) * 3, z - dp / 2 - 0.05, yaw, new THREE.Vector3(1.2, 1.6, 1)))
-      w.addBox(x, z, wd / 2, dp / 2, yaw)
+    // woods all over the hills, down to the harbour
+    const wood = (_x: number, _z: number, y: number) => y > 1.6
+    forest(k, 'pine', d.spots(340, 8, 110, { clear: 9, test: wood }), { scale: [0.8, 1.4], tints: [0x5a6e60, 0x4a5e54, 0x66786a] })
+    forest(k, 'pine', d.spots(260, 60, 260, { clear: 24, test: wood }), { scale: [1, 1.6], solid: 0, tints: [0x4a5e54, 0x40524a] })
+    forest(k, 'dead', d.spots(70, 8, 80, { clear: 9, test: wood }), { scale: [0.8, 1.3] })
+    // a sign at each side way's fork
+    for (const [br, text] of [[k.circuit.branches[0]!, 'ROPE BRIDGE'], [k.circuit.branches[1]!, 'TUNNEL']] as const) {
+      // right at the split, not a long way before it
+      const j = br.join!.from, at = (j - 8 + c.count) % c.count, p = c.samples[at]!, r = c.rights[at]!, t = c.tangents[at]!
+      const q = br.samples[Math.min(br.count - 1, 40)]!, m = c.samples[(j + 40) % c.count]!, mr = c.rights[(j + 40) % c.count]!
+      const side = Math.sign((q.x - m.x) * mr.x + (q.z - m.z) * mr.z) || 1
+      const tex = canvasTexture(512, 160, (g, W, H) => {
+        g.fillStyle = '#0c1a18'; g.fillRect(0, 0, W, H)
+        g.strokeStyle = '#6affc8'; g.lineWidth = 8; g.strokeRect(6, 6, W - 12, H - 12)
+        g.fillStyle = '#d8fff0'; g.font = '800 60px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
+        g.fillText(side < 0 ? `◀ ${text}` : `${text} ▶`, W / 2, H / 2 + 4)
+      })
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.8), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, side: THREE.DoubleSide }))
+      const lat = side * (c.widths[at]! / 2 + 6.5)
+      board.position.set(p.x + r.x * lat, p.y + 4.2, p.z + r.z * lat)
+      board.rotation.y = Math.atan2(-t.x, -t.z)
+      board.userData['keep'] = true
+      root.add(board)
+      const legs = new Mesher()
+      for (const s of [-3, 3]) legs.post(0.16, 0.2, 4, p.x + r.x * (lat + s), p.y - 1, p.z + r.z * (lat + s), 0x2a2e30, 6)
+      place(k, legs, surface('metal'))
     }
-    place(k, town, surface('plaster'))
-    place(k, roofs, surface('stone'))
-    d.instanced(new THREE.PlaneGeometry(1, 1), glow(3, 1.8, 0.7), litWin, false)
     const tint = new THREE.Color(0.55, 0.8, 0.7)
     d.prop('bk:dutch_ship_large_01', [trs(260, -1.5, -360, 1.2, 1.4, 0.08), trs(-320, -1.5, -250, 2.4, 1.2, -0.12)], 0, tint, 0)
     d.prop('dutch_ship_medium', [trs(120, -2.5, -330, 0.4, 2.2, 0.3), trs(-380, -2, -60, 1.9, 1.8, -0.22)], 0, tint, 0)
     d.prop('bk:coast_rocks_01', d.spots(14, 8, 60, { clear: 10 }).map((s) => trs(s.x, Math.min(s.y, 0.4) - 1, s.z, d.rand() * 6, 0.24)), 0, undefined, 420)
     d.prop('wooden_barrels_01', d.spots(16, 2, 7, { from: 0, to: 0.14, clear: 2 }).map((s) => trs(s.x, s.y, s.z, d.rand() * 6, 1.3)), 0.8)
     d.prop('lateral_sea_marker', [trs(60, 0, -120, 0, 2), trs(-80, 0, -110, 1, 2)])
-    crates(d, d.spots(16, 2, 7, { from: 0.02, to: 0.15, clear: 1.6 }), 0x6a5a40)
-    forest(k, 'dead', d.spots(30, 10, 60, { clear: 8, test: (_x, _z, y) => y > 4 }), { scale: [0.8, 1.2] })
+    // (no crates here: taken out on request)
     mist(k, Array.from({ length: 60 }, () => new THREE.Vector3(-300 + d.rand() * 600, 2 + d.rand() * 3, -380 + d.rand() * 460)), [30, 60], 0x6aa898, 0.14)
     tunnelShell(k, k.circuit.branches[1]!)
     // the wrecks roll on the swell: on their decks you slide with the roll,
@@ -415,6 +464,50 @@ export const galleon: TrackDef = {
       root.add(s)
       return { s, t: 9 }
     })
+    // spray thrown up by cars driving through the shallows
+    const sprayTex = canvasTexture(128, 128, (g, W, H) => {
+      g.clearRect(0, 0, W, H)
+      g.lineCap = 'round'
+      for (let q = 0; q < 240; q++) {
+        const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.9, r0 = 8 + Math.random() * 78, r1 = r0 + 3 + Math.random() * 16
+        g.strokeStyle = `rgba(225,250,245,${(0.1 + Math.random() * 0.45) * (1 - r0 / 110)})`
+        g.lineWidth = 0.8 + Math.random() * 1.6
+        g.beginPath(); g.moveTo(W / 2 + Math.cos(a) * r0, H + Math.sin(a) * r0); g.lineTo(W / 2 + Math.cos(a) * r1, H + Math.sin(a) * r1); g.stroke()
+      }
+    })
+    const wash = Array.from({ length: 36 }, () => {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: sprayTex, transparent: true, opacity: 0, depthWrite: false }))
+      sp.center.set(0.5, 0.05)
+      sp.visible = false
+      root.add(sp)
+      return { sp, t: 9, size: 1 }
+    })
+    let washAt = 0
+    const washT = new Map<unknown, number>()
+    k.onFrame((f) => {
+      for (const o of f.racers) {
+        const r = o.racer, p = r.car.position, sp = r.car.getSpeed()
+        if (r.air || sp < 4 || !w.wading(p.x, p.z, p.y)) continue
+        const due = (washT.get(r) ?? 0) - f.dt
+        washT.set(r, due <= 0 ? 0.07 : due)
+        if (due > 0) continue
+        const h = r.car.heading, rx = Math.cos(h), rz = -Math.sin(h)
+        for (const sd of [-1, 1]) {
+          const s = wash[washAt++ % wash.length]!
+          s.sp.position.set(p.x + rx * sd * 1.2 + Math.sin(h) * 1.2, Math.max(p.y, 0), p.z + rz * sd * 1.2 + Math.cos(h) * 1.2)
+          s.t = 0
+          s.size = 1.2 + Math.min(1.6, sp / 22)
+        }
+      }
+      for (const s of wash) {
+        s.t += f.dt
+        s.sp.visible = s.t < 0.5
+        if (!s.sp.visible) continue
+        const u = s.t / 0.5
+        s.sp.material.opacity = 0.7 * (1 - u)
+        s.sp.scale.set(s.size * (1.2 + u * 1.4), s.size * (0.7 + Math.sin(u * Math.PI) * 0.8), 1)
+      }
+    })
     let nextShot = 0
     const spray = drift(k, 140, 0xa8d8d0, 1.2, 4)
     const sprayMat = spray.material as THREE.PointsMaterial
@@ -422,7 +515,7 @@ export const galleon: TrackDef = {
     k.onFrame((f) => {
       lantMat.color.setRGB(0.6 + Math.sin(f.time * 3) * 0.2, 3.6 + Math.sin(f.time * 2.3) * 0.5, 2.4)
       // the tide: in on lap two, a little higher on the last
-      const tide = f.lap >= 2 ? (f.totalLaps > 2 && f.lap >= f.totalLaps ? 1.15 : 0.85) : 0
+      const tide = f.lap >= 2 ? (f.totalLaps > 2 && f.lap >= f.totalLaps ? 0.45 : 0.3) : 0
       if (water) water.mesh.position.y += (sea0 + tide - water.mesh.position.y) * Math.min(1, f.dt * 0.3)
       k.road.wet.value = 0.6 + tide * 0.35
       sprayMat.opacity = 0.2 + tide * 0.4

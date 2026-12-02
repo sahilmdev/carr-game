@@ -25,7 +25,7 @@ const A = 0, B = 72
 const FLAT = 3.2, ROOF = 7.6
 const FRONT = -760, REAR = 760
 /** The first train's boxcar runs: roofs you can drive (z from, z to). */
-const ROOFS = [[546, 262], [86, -246]] as const
+const ROOFS = [[546, 262], [86, -212]] as const
 /** The second train's boxcars you drive through. */
 const INSIDE_B: [number, number] = [-420, 10]
 const CAR = 43
@@ -36,11 +36,13 @@ const RF = { raised: true, deck: 'steel' as const, rail: '', w: 13 }
 const IN = { raised: true, tunnel: true, deck: 'wood' as const, rail: 'LR', w: 12 }
 
 /** A run of boxcar roofs on train A, a short gap between each car. */
-function roofRun(z0: number, z1: number): TrackPoint[] {
+function roofRun(z0: number, z1: number, railLast = false): TrackPoint[] {
   const out: TrackPoint[] = []
   for (let z = z0; z > z1 + 4; z -= CAR) {
     const e = Math.max(z1, z - CAR + 3)
-    out.push(P(A, ROOF, z - 2, RF), P(A, ROOF, e + 2, RF))
+    // (the last car before a drop can carry rails: cars landing the gap askew went off its side)
+    const o = railLast && e <= z1 ? { ...RF, rail: 'LR' } : RF
+    out.push(P(A, ROOF, z - 2, o), P(A, ROOF, e + 2, o))
     if (e > z1 + 2) out.push(P(A, ROOF - 0.4, e - 1.5, { gap: true }))
   }
   return out
@@ -81,7 +83,8 @@ const POINTS: TrackPoint[] = [
   // up again over the menagerie cars
   P(A, ROOF, 92, { ...RF, w: 12 }),
   ...roofRun(ROOFS[1][0], ROOFS[1][1]),
-  P(A, FLAT, -268, FL),
+  // (a long, wide ramp down: the old short car and steep drop threw cars landing the last gap off the side)
+  P(A, FLAT, -268, { ...FL, w: 16 }),
   // the Ferris wheel car: round the loop inside the wheel
   P(A, FLAT, -290, { ...FL, pad: 0 }),
   P(A, FLAT, -350, FL),
@@ -113,6 +116,7 @@ const FORK = 2, JOIN = POINTS.findIndex((p) => p[2] === 206)
 
 export const carnival: TrackDef = {
   id: 'carnival',
+  biome: 'arid',
   name: 'Midnight Carnival',
   news: ['LOW BRIDGES - OFF THE ROOFS', 'THE CANYON BRIDGE'],
   ambience: 'desert',

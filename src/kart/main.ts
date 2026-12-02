@@ -3,9 +3,9 @@ import '../cinema.css'
 import { KartApp, fmt, type KartUI, type RaceResultRow } from './KartApp'
 import { Lobby } from '../ui/Lobby'
 import { CUPS, TRACKS, saveTrophy, savedCar, trackById, type CupInfo, type CupTrophy, type TrackInfo } from '../game/Catalog'
-import { PAINTS, paintUnlocked, savePaint, savedPaint, CHALLENGES } from '../game/Progress'
+import { PAINTS, paintUnlocked, savePaint, savedPaint, scoreKart, KART_GOALS, type Paint } from '../game/Progress'
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type Settings } from '../ui/Settings'
-import type { Difficulty } from './Rival'
+import { pickLineup, type Difficulty } from './Rival'
 
 function $(id: string): HTMLElement {
   const el = document.getElementById(id)
@@ -33,56 +33,79 @@ $('loading').remove()
 let toastTimer = 0
 
 /**
- * Item icons, drawn as SVG so they stay sharp: each a glossy badge in its own
- * colour with a crisp white symbol, outlined so it reads at a glance.
+ * Item icons, drawn as SVG so they stay sharp: a dark glass disc with a thin
+ * ring in the item's colour and a clean white line symbol, in the style of a
+ * racing game's HUD rather than a toy's.
  */
-function badge(id: string, a: string, b: string, glyph: string): string {
+function badge(id: string, accent: string, glyph: string): string {
   return `<svg viewBox="0 0 64 64"><defs>`
-    + `<linearGradient id="bg${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`
-    + `<linearGradient id="gl${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>`
-    + `<filter id="sh${id}" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="1.5" stdDeviation="1.2" flood-color="#000" flood-opacity="0.55"/></filter>`
-    + `</defs><rect x="4" y="4" width="56" height="56" rx="16" fill="url(#bg${id})" stroke="rgba(255,255,255,0.85)" stroke-width="2"/>`
-    + `<path d="M8 20 Q8 8 20 8 H44 Q56 8 56 20 V26 Q32 34 8 26 Z" fill="url(#gl${id})"/>`
-    + `<g filter="url(#sh${id})" stroke="#1a1a2a" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">${glyph}</g></svg>`
+    + `<radialGradient id="bg${id}" cx="0.5" cy="0.35" r="0.75"><stop offset="0" stop-color="#2a313a"/><stop offset="1" stop-color="#090c10"/></radialGradient>`
+    + `<filter id="gw${id}" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`
+    + `</defs><circle cx="32" cy="32" r="28" fill="url(#bg${id})" fill-opacity="0.92"/>`
+    + `<circle cx="32" cy="32" r="27" fill="none" stroke="${accent}" stroke-width="2" filter="url(#gw${id})"/>`
+    + `<circle cx="32" cy="32" r="23" fill="none" stroke="#fff" stroke-opacity="0.08" stroke-width="1"/>`
+    + `<g fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">${glyph}</g></svg>`
 }
 const ITEM_ICONS: Record<string, string> = {
-  turbo: badge('t', '#ffb02a', '#e8541a', '<path d="M36 10 L20 36 H31 L27 54 L44 26 H33 Z" fill="#fff"/>'),
-  triple: badge('r', '#ffd04a', '#e87a1a', '<path d="M18 12 L10 30 H16 L13 42 L22 26 H16 Z" fill="#fff"/><path d="M34 14 L26 32 H32 L29 44 L38 28 H32 Z" fill="#fff"/><path d="M50 18 L42 36 H48 L45 48 L54 32 H48 Z" fill="#fff"/>'),
-  dart: badge('d', '#4ad8ff', '#1a6ae8', '<path d="M14 50 L26 38" fill="none" stroke="#fff" stroke-width="5"/><path d="M14 50 L26 38" fill="none" stroke="#1a1a2a" stroke-width="1"/><path d="M50 14 L24 30 L34 40 Z" fill="#fff"/><path d="M24 30 L18 30 L22 36 Z M34 40 L34 46 L28 42 Z" fill="#cfefff"/>'),
-  seeker: badge('s', '#ff6a5a', '#c41a3a', '<circle cx="32" cy="32" r="18" fill="none" stroke="#fff" stroke-width="3"/><circle cx="32" cy="32" r="18" fill="none" stroke-width="0"/><path d="M32 8 V18 M32 46 V56 M8 32 H18 M46 32 H56" stroke="#fff" stroke-width="3.5"/><circle cx="32" cy="32" r="7" fill="#fff"/>'),
-  mine: badge('m', '#8a6aff', '#3a2a9a', '<g stroke="#fff" stroke-width="4"><path d="M32 12 V20 M32 44 V52 M12 32 H20 M44 32 H52 M18 18 L23 23 M41 41 L46 46 M46 18 L41 23 M23 41 L18 46"/></g><circle cx="32" cy="32" r="12" fill="#fff"/><circle cx="28" cy="28" r="3" fill="#ff4a4a" stroke-width="0"/>'),
-  shield: badge('h', '#5ae8c8', '#1a8a9a', '<path d="M32 10 L50 17 V31 C50 43 42 50 32 54 C22 50 14 43 14 31 V17 Z" fill="#fff"/><path d="M32 18 L42 22 V31 C42 38 37 42 32 45 Z" fill="#bff6ea" stroke-width="0"/>'),
-  comet: badge('c', '#ff7ad8', '#8a2ae8', '<path d="M10 54 L34 30" stroke="#fff" stroke-width="6"/><path d="M14 44 L30 28 M22 54 L38 38" stroke="#ffe0f6" stroke-width="3"/><circle cx="40" cy="24" r="12" fill="#fff"/><circle cx="36" cy="20" r="3" fill="#ffd0f0" stroke-width="0"/>'),
-  storm: badge('o', '#7a8aa8', '#2a3248', '<path d="M14 32 a11 11 0 0 1 18 -11 a10 10 0 0 1 18 7 a7 7 0 0 1 -1 14 H17 a7 7 0 0 1 -3 -10 Z" fill="#fff"/><path d="M34 38 L26 50 H33 L29 58 L40 44 H33 L37 38 Z" fill="#ffe04a"/>'),
+  // one burst of speed: a single big arrow with speed lines behind it
+  turbo: badge('t', '#ff9a2a', '<path d="M27 20 L41 32 L27 44 Z" fill="#ff9a2a" stroke="#fff"/><path d="M14 26 H22 M12 32 H22 M14 38 H22"/>'),
+  // three bursts: three arrows and a ×3
+  triple: badge('r', '#ffc23a', '<path d="M14 22 L22 30 L14 38"/><path d="M24 22 L32 30 L24 38"/><path d="M34 22 L42 30 L34 38" stroke="#ffc23a"/><text x="44" y="50" font-size="13" font-weight="900" fill="#ffc23a" stroke="none" font-family="system-ui,sans-serif">×3</text>'),
+  // a dart fired straight ahead: arrowhead, shaft and flights
+  dart: badge('d', '#3ac8ff', '<g transform="rotate(45 32 32)" stroke-width="1.6"><path d="M32 8 L34.6 22 H29.4 Z" fill="#fff" stroke="none"/><path d="M28.6 22 H35.4 L36.6 30 L35 39 H29 L27.4 30 Z" fill="#dfe8f2"/><path d="M28 27 H36 M27.6 31 H36.4" stroke="#1b6fa0"/><path d="M29.4 39 L21.5 48 V56 L30 49 Z" fill="#3ac8ff"/><path d="M34.6 39 L42.5 48 V56 L34 49 Z" fill="#3ac8ff"/><path d="M30.6 39 H33.4 V54 L32 56 L30.6 54 Z" fill="#8fe2ff"/></g>'),
+  // a homing rocket: a rocket inside a target ring
+  seeker: badge('s', '#ff4a4a', '<circle cx="32" cy="32" r="17" stroke="#ff4a4a" stroke-dasharray="6 4"/><path d="M24 40 L36 28 C39 25 43 23 44 20 C41 21 39 25 36 28" fill="#fff"/><path d="M26 34 L22 34 L26 30 M30 38 L30 42 L34 38" stroke="#ff4a4a"/>'),
+  // a bomb: round, with a lit fuse and a 5-second count
+  mine: badge('m', '#a57aff', '<circle cx="29" cy="36" r="12" fill="#1a1530"/><path d="M36 26 L40 22"/><path d="M40 22 C42 19 45 19 46 17" stroke="#ffd04a"/><circle cx="46.5" cy="16" r="2.5" fill="#ffd04a" stroke="none"/><text x="29" y="41" font-size="13" font-weight="900" fill="#a57aff" stroke="none" text-anchor="middle" font-family="system-ui,sans-serif">5</text>'),
+  shield: badge('h', '#3ae0c0', '<path d="M32 16 L45 21 V31 C45 40 39 45 32 48 C25 45 19 40 19 31 V21 Z"/><path d="M26 32 L30.5 36.5 L38 28" stroke="#3ae0c0"/>'),
+  comet: badge('c', '#e26aff', '<circle cx="38" cy="26" r="7" fill="#e26aff"/><path d="M33 31 L17 47 M28 25 L16 37 M39 36 L27 48" stroke="#e26aff"/>'),
+  storm: badge('o', '#ffe04a', '<path d="M35 15 L23 34 H32 L28 49 L41 29 H32 Z" fill="#ffe04a" stroke="#fff"/>'),
 }
+/** What each item is called and what it does, beside the item box. */
+const ITEM_INFO: Record<string, [string, string]> = {
+  turbo: ['Turbo', 'A burst of speed'],
+  triple: ['Triple Turbo', 'Three bursts of speed'],
+  dart: ['Dart', 'Fires straight ahead'],
+  seeker: ['Homing Rocket', 'Chases the car in front'],
+  mine: ['Time Bomb', 'Blows after 5 s, or when a car hits it'],
+  shield: ['Shield', 'Blocks the next hit (lasts 10 s)'],
+  comet: ['Comet', 'Rocket ahead, untouchable'],
+  storm: ['Lightning', 'Spins out everyone ahead'],
+}
+const MYSTERY = badge('q', '#ffffff', '<text x="32" y="43" font-size="32" font-weight="900" fill="#fff" stroke="none" text-anchor="middle" font-family="system-ui,sans-serif">?</text>')
 const ITEM_LIST = Object.keys(ITEM_ICONS)
 let itemRoll = 0
 function setItem(kind: string | null, rolling: boolean, count: number): void {
-  const box = $('hud-item'), icon = $('hud-item-icon')
+  const box = $('hud-item'), icon = $('hud-item-icon'), label = $('hud-item-label')
   clearInterval(itemRoll)
   box.classList.toggle('empty', !kind)
   box.classList.toggle('rolling', rolling)
   box.classList.remove('ready')
   $('touch-item').classList.toggle('ready', !!kind && !rolling)
   $('hud-item-count').textContent = kind && count > 1 ? `×${count}` : ''
-  if (!kind) { icon.innerHTML = ''; return }
+  if (!kind) { icon.innerHTML = ''; label.classList.add('hidden'); return }
+  label.classList.remove('hidden')
   if (rolling) {
+    // a random item: the "?" and the roulette say so
+    label.innerHTML = '<b>Random item</b><span>Picking…</span>'
     let k = 0
-    itemRoll = window.setInterval(() => { icon.innerHTML = ITEM_ICONS[ITEM_LIST[k++ % ITEM_LIST.length]!]!; }, 70)
+    itemRoll = window.setInterval(() => { icon.innerHTML = k % 3 === 0 ? MYSTERY : ITEM_ICONS[ITEM_LIST[k % ITEM_LIST.length]!]!; k++ }, 70)
     return
   }
+  const [name, what] = ITEM_INFO[kind] ?? [kind, '']
+  label.innerHTML = `<b>${name}</b><span>${what}</span>`
   icon.innerHTML = ITEM_ICONS[kind] ?? ''
   void box.offsetWidth
   box.classList.add('ready')
 }
 const TIPS = [
-  'Hold a drift and let go for a boost. Longer drifts boost harder.',
+  'Hold Space and steer to drift. Let go for a boost: longer drifts boost harder.',
   'Tap the brake just after a jump for a trick boost on landing.',
   'Side roads have their own items. Taking one never means missing out.',
   'The track changes on lap 2 and again on the last lap. Watch for the banner.',
   'Fall off and the recovery drone sets you back on the road.',
   'In last place, item crystals give stronger catch-up items.',
-  'Nitro fills up as you drift. Save it for the jumps that need it.',
+  'Nitro fills up as you drift: hold Space and steer through a bend. Save it for the jumps that need it.',
 ]
 // the track pictures (menu tiles, loading cards): fetched up front so they're there when needed
 for (const t of TRACKS) new Image().src = `${import.meta.env.BASE_URL}previews/${t.id}.jpg`
@@ -174,7 +197,7 @@ bindTouch('touch-item', (a) => app.input.setTouchItem(a))
 new MutationObserver(() => touch.classList.toggle('hidden', !isTouch || hud.classList.contains('hidden'))).observe(hud, { attributes: true, attributeFilter: ['class'] })
 
 // ── the current run ──
-interface Run { cup: CupInfo | null; round: number; track: string; laps: number; difficulty: Difficulty; totals: Map<string, number>; trial?: boolean }
+interface Run { cup: CupInfo | null; round: number; track: string; laps: number; difficulty: Difficulty; totals: Map<string, number>; trial?: boolean; lineup?: string[] }
 let run: Run | null = null
 
 async function beginRace(): Promise<void> {
@@ -184,6 +207,8 @@ async function beginRace(): Promise<void> {
   // your best-lap ghost only rides along in a time trial, never in a race against rivals
   app.ghostOn = !!run.trial
   app.solo = !!run.trial
+  // five of the twelve drivers: the same five for every race of a cup
+  app.lineup = run.lineup ?? null
   await app.startRace(run.laps, run.difficulty)
 }
 
@@ -208,10 +233,19 @@ function settleRace(): [string, number][] {
   return [...r.totals.entries()].sort((a, b) => b[1] - a[1])
 }
 
+/** New colours earned: say so and show them in the picker. */
+function unlocked(list: Paint[]): void {
+  if (!list.length) return
+  drawPaints()
+  ui.toast(`NEW COLOUR UNLOCKED: ${list.map((p) => p.name.toUpperCase()).join(', ')}`, true)
+}
+
 function showResults(rows: RaceResultRow[]): void {
   hud.classList.add('hidden')
   if (!run) return
   const r = run, cup = r.cup
+  // a win against rivals can earn a colour
+  if (!r.trial && rows.length > 1 && rows[0]!.isPlayer) unlocked(scoreKart({ race: true, hard: r.difficulty === 'hard' }))
   drawResults(rows)
   $('end-race-name').textContent = trackById(r.track).name
   const lastRound = !!cup && r.round >= cup.races.length - 1
@@ -241,6 +275,8 @@ function showResults(rows: RaceResultRow[]): void {
 }
 $('end-restart').addEventListener('click', () => {
   if (!run) return
+  // another go at a single race: a new set of rivals
+  if (!run.cup) run.lineup = pickLineup()
   $('race-end').classList.add('hidden')
   void beginRace()
 })
@@ -286,6 +322,7 @@ function cupFinished(cup: CupInfo, standings: [string, number][]): void {
   const place = standings.findIndex(([n]) => n === 'You') + 1
   const trophy: CupTrophy | null = place === 1 ? 'gold' : place === 2 ? 'silver' : place === 3 ? 'bronze' : null
   if (trophy) saveTrophy(cup.id, trophy)
+  if (trophy === 'gold') unlocked(scoreKart({ cup: true }))
   // the top three on the podium behind the standings
   app.showPodium(standings.slice(0, 3).map(([n]) => n))
   $('cup-end-title').textContent = trophy ? `${trophy} trophy` : 'No trophy this time'
@@ -302,7 +339,7 @@ function cupFinished(cup: CupInfo, standings: [string, number][]): void {
   $('cup-end').classList.remove('hidden')
 }
 
-function backToLobby(): void {
+function backToLobby(tracks = false): void {
   run = null
   ui.countdown(null)
   ui.warn(null)
@@ -311,13 +348,13 @@ function backToLobby(): void {
   hud.classList.add('hidden')
   splash.classList.remove('hidden')
   app.exitRace()
-  lobby.reset()
+  lobby.reset(tracks)
 }
-$('end-exit').addEventListener('click', backToLobby)
-$('end-other').addEventListener('click', () => { backToLobby(); lobby.openTracks() })
+$('end-exit').addEventListener('click', () => backToLobby())
+$('end-other').addEventListener('click', () => backToLobby(true))
 $('end-replay').addEventListener('click', () => { app.startReplay() })
 $('replay-skip').addEventListener('click', () => app.stopReplay())
-$('cup-end-done').addEventListener('click', backToLobby)
+$('cup-end-done').addEventListener('click', () => backToLobby())
 // the X asks first: quitting by accident throws a race away
 const quitEl = $('quit')
 let quitWasPaused = false
@@ -332,7 +369,7 @@ function closeQuit(): void {
   quitEl.classList.add('hidden')
   if (!quitWasPaused) app.setPaused(false)
 }
-$('exit-btn').addEventListener('click', askQuit)
+$('exit-btn').addEventListener('click', openPause)
 $('quit-no').addEventListener('click', closeQuit)
 $('quit-yes').addEventListener('click', () => { quitEl.classList.add('hidden'); closePause(); backToLobby() })
 quitEl.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeQuit() } })
@@ -343,7 +380,9 @@ const lobby = new Lobby({
   setCar: (c) => app.setCar(c),
   async preview(t: TrackInfo) {
     if (!t.built || t.id === 'tour') return
-    if (app.def?.id !== t.id) await app.loadTrack(t.id, true)
+    // (the track still loading counts, not the one on screen: after a race the title's
+    // own random track was already on its way and replaced the one picked here)
+    if (app.wantId !== t.id) await app.loadTrack(t.id, true)
     await app.settled()
     if (app.def?.id === t.id) app.startPreview()
   },
@@ -355,11 +394,11 @@ const lobby = new Lobby({
   },
   carView(on) { app.turntable = on },
   startCup(cup, difficulty) {
-    run = { cup, round: 0, track: cup.races[0]!, laps: 3, difficulty, totals: new Map() }
+    run = { cup, round: 0, track: cup.races[0]!, laps: 3, difficulty, totals: new Map(), lineup: pickLineup() }
     void beginRace()
   },
   startTrack(t, laps, difficulty, trial) {
-    run = { cup: null, round: 0, track: t.id, laps, difficulty, totals: new Map(), trial }
+    run = { cup: null, round: 0, track: t.id, laps, difficulty, totals: new Map(), trial, lineup: pickLineup() }
     void beginRace()
   },
   startTour() { location.href = `${location.pathname}?tour` },
@@ -376,7 +415,7 @@ function drawPaints(): void {
     b.style.setProperty('--paint', `#${p.hex.toString(16).padStart(6, '0')}`)
     b.setAttribute('role', 'radio')
     b.setAttribute('aria-checked', String(p.id === current.id))
-    const need = CHALLENGES.find((c) => c.id === p.unlock)
+    const need = KART_GOALS.find((c) => c.id === p.unlock)
     b.setAttribute('aria-label', open ? p.name : `${p.name}, locked`)
     b.title = open ? p.name : `Locked: ${need?.label ?? ''}`
     b.disabled = !open
