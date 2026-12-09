@@ -362,6 +362,13 @@ function spiralTower(k: BuildKit, blackout: { value: number }): void {
 }
 
 /** Signs on poles and shopfront glow along the streets, and street lamps with pools of light. */
+/** Inside (or within r of) a building's or wall's real box footprint. */
+function boxHit(w: BuildKit['world'], x: number, z: number, r: number): boolean {
+  const all = (w as unknown as { solids: Map<string, Solid[]> }).solids
+  for (const l of all.values()) for (const b of l) if (b.hx !== undefined && w.overlaps(b, x, z, r)) return true
+  return false
+}
+
 function signsAndLamps(k: BuildKit): { lit: { m: THREE.MeshBasicMaterial; g: THREE.Mesh }[]; pools: THREE.Mesh[]; headMat: THREE.MeshBasicMaterial } {
   const { circuit: c, world: w, d, root } = k
   const lit: { m: THREE.MeshBasicMaterial; g: THREE.Mesh }[] = []
@@ -374,6 +381,13 @@ function signsAndLamps(k: BuildKit): { lit: { m: THREE.MeshBasicMaterial; g: THR
     if (d.roadGap(x, z) < 5 || w.blocked(x, z, 1)) continue
     const col = NEON[Math.floor(d.rand() * NEON.length)]!, cssCol = `#${col.toString(16).padStart(6, '0')}`, ad = ADS[Math.floor(d.rand() * ADS.length)]!
     const vertical = d.rand() < 0.4
+    // the whole board must stand in the open: both ends and the middle clear of
+    // every building and wall (they used to poke into the frontages)
+    {
+      const yaw = Math.atan2(-t.x, -t.z) + s * 0.5, half = (vertical ? 4 : 13) / 2 + 1.2
+      const ex = Math.cos(yaw) * half, ez = -Math.sin(yaw) * half
+      if ([-1, -0.5, 0, 0.5, 1].some((u) => boxHit(w, x + ex * u, z + ez * u, 1.2))) continue
+    }
     const tex = canvasTexture(vertical ? 96 : 256, vertical ? 320 : 96, (g, W, H) => {
       g.fillStyle = '#05060b'
       g.fillRect(0, 0, W, H)
@@ -553,6 +567,10 @@ export function traffic(k: BuildKit, max: number): (busy: number, dt: number, da
   // city colours, muted: never confused with a racer's paint
   const colors = [0x8a8f98, 0x3a3f4a, 0xe8e6e0, 0x5a2a2a, 0x2a3a5a, 0x6a6a5a, 0x1c1e22]
   const lights: THREE.MeshBasicMaterial[] = []
+  // every city vehicle flashes its own headlights, all race: at a glance
+  // they are traffic, never one of your rivals
+  const headGlow = new THREE.MeshBasicMaterial({ color: 0xfff2d8, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+  let clock = 0
   // a mix that reads as traffic at a glance: taxis, buses, box trucks, vans, saloons
   const KINDS: CityKind[] = ['taxi', 'saloon', 'bus', 'van', 'saloon', 'truck', 'taxi', 'saloon', 'van', 'bus']
   const cars = Array.from({ length: max }, (_, q) => {
@@ -573,6 +591,7 @@ export function traffic(k: BuildKit, max: number): (busy: number, dt: number, da
     for (const sd of [-1, 1]) {
       const tl = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 0.1), tail); tl.position.set(sd * (W / 2 - 0.35), 1, L / 2 + 0.05); g.add(tl)
       const hl = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 0.1), head); hl.position.set(sd * (W / 2 - 0.35), 0.85, -L / 2 - 0.05); g.add(hl)
+      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.7, 10, 8), headGlow); halo.position.copy(hl.position); halo.position.z -= 0.15; halo.userData['hazard'] = true; g.add(halo)
     }
     g.visible = false
     g.userData['keep'] = true // (it drives: the road check must leave it alone)
@@ -604,7 +623,7 @@ export function traffic(k: BuildKit, max: number): (busy: number, dt: number, da
           mesh.castShadow = true
         })
         g.remove(body)
-        for (const ch of [...g.children]) if (ch !== m && !(ch as THREE.Mesh).geometry?.type?.startsWith('Box')) g.remove(ch)
+        for (const ch of [...g.children]) if (ch !== m && !ch.userData['hazard'] && !(ch as THREE.Mesh).geometry?.type?.startsWith('Box')) g.remove(ch)
         g.add(m)
       })
     }
@@ -616,12 +635,17 @@ export function traffic(k: BuildKit, max: number): (busy: number, dt: number, da
     return { g, solid, s: (q / max) * c.count, v: (slow ? 26 : 32) + (q % 5) * 2, lane, side: q % 2 ? 1 : -1 }
   })
   return (busy, dt, dark) => {
-    for (const l of lights) l.color.setRGB(dark ? 5 : 3, dark ? 4.6 : 2.8, dark ? 3.6 : 2.2)
+    clock += dt
+    const blink = (clock * 1.6) % 1 < 0.5
+    headGlow.visible = blink
+    const lit = blink ? 1 : 0.08
+    for (const l of lights) l.color.setRGB((dark ? 5 : 3) * lit, (dark ? 4.6 : 2.8) * lit, (dark ? 3.6 : 2.2) * lit)
     cars.forEach((car, q) => {
       const on = q < busy
       car.g.visible = on
       if (!on) { car.solid.top = -1e6; return }
       car.s = (car.s + (car.v * dt) / metre) % c.count
+      if (!Number.isFinite(car.s) || car.s < 0) car.s = (q / max) * c.count
       let i = Math.floor(car.s)
       // never on a jump: skip straight past a gap
       if (c.gap[i]) { while (c.gap[i % c.count]) i++; car.s = i % c.count }
@@ -734,32 +758,110 @@ function skyTaxis(k: BuildKit): (dt: number) => void {
   type Lane = { lat: number; up: number; v: number; dips: number[]; col: THREE.Color }
   const tints = [0xffd23a, 0x3af0ff, 0xff4fd8, 0xffd23a, 0x8a6aff, 0x3af0ff, 0xffd23a, 0xff7a3a]
   const lanes: Lane[] = tints.map((t, q) => ({
-    lat: (q % 2 ? 1 : -1) * (18 + (q % 4) * 7),
-    up: 30 + (q % 3) * 14,
+    lat: (q % 2 ? 1 : -1) * (6 + (q % 4) * 4),
+    up: 26 + (q % 3) * 12,
     v: (q % 2 ? 1 : -1) * (0.010 + (q % 3) * 0.003),
     // every third lane comes down low over the road twice a lap
     dips: q % 3 === 0 ? [0.18 + q * 0.05, 0.62 + q * 0.03] : [],
     col: new THREE.Color(t),
   }))
-  /** A lane's point at u round the lap: out beside the road, coming in over it where it dips. */
-  const lanePt = (l: Lane, u: number, out: THREE.Vector3): THREE.Vector3 => {
+  /** A lane's point at u round the lap before it is lifted: out beside the road, coming in over it where it dips. */
+  const basePt = (l: Lane, u: number, out: THREE.Vector3): THREE.Vector3 => {
     const i = Math.floor((((u % 1) + 1) % 1) * n) % n, p = c.samples[i]!, r = c.rights[i]!
     let dip = 0
     for (const d of l.dips) { let du = Math.abs(u - d); du = Math.min(du, 1 - du); dip = Math.max(dip, Math.exp(-((du / 0.025) ** 2))) }
     const lat = l.lat * (1 - dip), up = l.up + (9 - l.up) * dip
     return out.set(p.x + r.x * lat, Math.max(p.y, 3) + up, p.z + r.z * lat)
   }
-  // the lanes themselves: faint glowing lines through the sky
-  const tmp = new THREE.Vector3()
-  for (const l of lanes) {
+  // Each lane is lifted clear of everything under it (towers, the market hall,
+  // the spiral tower), found by looking straight down from the sky once the
+  // city has finished loading. A lane never passes through a building.
+  const R = 600
+  const lift: (Float32Array | null)[] = lanes.map(() => null)
+  // a map of the highest thing in every 4 m square of the city, built once
+  // from the meshes' own triangles (props by their boxes)
+  const CELL = 4
+  let grid: Float32Array | null = null, gx0 = 0, gz0 = 0, GW = 0, GH = 0
+  const buildGrid = (): void => {
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9
+    for (const p of c.samples) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z) }
+    gx0 = x0 - 120; gz0 = z0 - 120
+    GW = Math.ceil((x1 - x0 + 240) / CELL); GH = Math.ceil((z1 - z0 + 240) / CELL)
+    const g = new Float32Array(GW * GH).fill(-1e9)
+    const mark = (ax: number, az: number, bx: number, bz: number, y: number): void => {
+      const i0 = Math.max(0, Math.floor((ax - gx0) / CELL)), i1 = Math.min(GW - 1, Math.floor((bx - gx0) / CELL))
+      const j0 = Math.max(0, Math.floor((az - gz0) / CELL)), j1 = Math.min(GH - 1, Math.floor((bz - gz0) / CELL))
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const q = j * GW + i; if (g[q]! < y) g[q] = y }
+    }
+    const box = new THREE.Box3(), m4 = new THREE.Matrix4(), a = new THREE.Vector3(), b = new THREE.Vector3(), d2 = new THREE.Vector3()
+    root.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (!m.isMesh || m.userData['keep'] || (m.material as THREE.Material).transparent) return
+      m.updateMatrixWorld(true)
+      const geo = m.geometry
+      if (!geo.boundingBox) geo.computeBoundingBox()
+      const im = m as THREE.InstancedMesh
+      if (im.isInstancedMesh) {
+        for (let q = 0; q < im.count; q++) {
+          im.getMatrixAt(q, m4)
+          box.copy(geo.boundingBox!).applyMatrix4(m4).applyMatrix4(m.matrixWorld)
+          if (box.max.y - box.min.y > 0.01) mark(box.min.x, box.min.z, box.max.x, box.max.z, box.max.y)
+        }
+        return
+      }
+      box.copy(geo.boundingBox!).applyMatrix4(m.matrixWorld)
+      // low things (ground, road, kerbs) can't touch a lane: skip their triangles
+      if (box.max.y < 15) return
+      const pos = geo.getAttribute('position') as THREE.BufferAttribute, idx = geo.index
+      const tri = idx ? idx.count / 3 : pos.count / 3, mw = m.matrixWorld
+      for (let t = 0; t < tri; t++) {
+        const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2
+        a.fromBufferAttribute(pos, i0).applyMatrix4(mw); b.fromBufferAttribute(pos, i1).applyMatrix4(mw); d2.fromBufferAttribute(pos, i2).applyMatrix4(mw)
+        const top = Math.max(a.y, b.y, d2.y)
+        if (top < 12) continue
+        mark(Math.min(a.x, b.x, d2.x), Math.min(a.z, b.z, d2.z), Math.max(a.x, b.x, d2.x), Math.max(a.z, b.z, d2.z), top)
+      }
+    })
+    grid = g
+  }
+  /** The highest thing within 6 m of (x, z). */
+  const topAt = (x: number, z: number): number => {
+    let top = -1e9
+    const i0 = Math.max(0, Math.floor((x - 6 - gx0) / CELL)), i1 = Math.min(GW - 1, Math.floor((x + 6 - gx0) / CELL))
+    const j0 = Math.max(0, Math.floor((z - 6 - gz0) / CELL)), j1 = Math.min(GH - 1, Math.floor((z + 6 - gz0) / CELL))
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) top = Math.max(top, grid![j * GW + i]!)
+    return top
+  }
+  const fitLane = (q: number): void => {
+    if (!grid) buildGrid()
+    const l = lanes[q]!, need = new Float32Array(R), tmp = new THREE.Vector3()
+    for (let s = 0; s < R; s++) {
+      basePt(l, s / R, tmp)
+      need[s] = Math.max(0, topAt(tmp.x, tmp.z) + 9 - tmp.y)
+    }
+    // look ahead and behind so it climbs before a building, not into it, then smooth
+    const wide = new Float32Array(R), out = new Float32Array(R)
+    for (let s = 0; s < R; s++) { let m = 0; for (let e = -16; e <= 16; e++) m = Math.max(m, need[(s + e + R) % R]!); wide[s] = m }
+    for (let s = 0; s < R; s++) { let a = 0; for (let e = -14; e <= 14; e++) a += wide[(s + e + R) % R]!; out[s] = Math.max(a / 29, need[s]!) }
+    lift[q] = out
+    // the lane itself: a faint glowing line through the sky
     const pts: number[] = []
-    for (let s = 0; s <= 400; s++) { lanePt(l, s / 400, tmp); pts.push(tmp.x, tmp.y - 1.2, tmp.z) }
+    for (let s = 0; s <= R; s++) { lanePt(q, s / R, tmp); pts.push(tmp.x, tmp.y - 1.2, tmp.z) }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3))
     const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: l.col.clone().multiplyScalar(1.4), transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }))
     line.frustumCulled = false
     line.userData['keep'] = true
     root.add(line)
+  }
+  const lanePt = (q: number, u: number, out: THREE.Vector3): THREE.Vector3 => {
+    basePt(lanes[q]!, u, out)
+    const h = lift[q]
+    if (h) {
+      const f = ((((u % 1) + 1) % 1) * R), s0 = Math.floor(f) % R, s1 = (s0 + 1) % R, t = f - Math.floor(f)
+      out.y += h[s0]! + (h[s1]! - h[s0]!) * t
+    }
+    return out
   }
   // a taxi: dark body, and everything that shines on it in one lit piece (local +z is its back)
   const body = new Mesher()
@@ -785,14 +887,19 @@ function skyTaxis(k: BuildKit): (dt: number) => void {
   const us = lanes.map((_, q) => Math.random() + q * 0.13)
   // (drawn big: up between the towers a car-sized taxi was a speck)
   const m4 = new THREE.Matrix4(), a = new THREE.Vector3(), b = new THREE.Vector3(), q4 = new THREE.Quaternion(), one = new THREE.Vector3(2.6, 2.6, 2.6), look = new THREE.Matrix4()
+  let fitted = 0, wait = 0
   return (dt) => {
+    // fit one lane a frame once the city has loaded; a lane flies only once fitted
+    wait += dt
+    if (fitted < lanes.length && wait > 1.5) fitLane(fitted++)
     lanes.forEach((l, q) => {
       us[q] = us[q]! + l.v * dt
       for (let p = 0; p < PER; p++) {
         // nose to tail along the lane
         const u = us[q]! - Math.sign(l.v) * p * 0.006
-        lanePt(l, u, a)
-        lanePt(l, u + Math.sign(l.v) * 0.002, b)
+        lanePt(q, u, a)
+        lanePt(q, u + Math.sign(l.v) * 0.002, b)
+        if (!lift[q]) a.set(0, -500, 0), b.set(0, -500, 1)
         // local +z is the taxi's back: point it away from where it is going
         look.lookAt(a, b, THREE.Object3D.DEFAULT_UP)
         q4.setFromRotationMatrix(look)

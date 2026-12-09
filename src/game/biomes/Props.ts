@@ -55,6 +55,7 @@ export class Props {
 
   /** Queue instances of `name` (matrices in world space) under `parent`. */
   place(name: PropName, mats: THREE.Matrix4[], parent: THREE.Object3D, opts: { tint?: THREE.Color; cast?: boolean } = {}): void {
+    if (BANNED_PROPS.has(name)) return
     if (mats.length) this.requests.push({ name, mats, parent, tint: opts.tint, cast: opts.cast ?? CASTERS.has(name) })
   }
 
@@ -115,6 +116,7 @@ export class Props {
           const im = new THREE.InstancedMesh(part.geometry, mat, list.length)
           list.forEach((m, k) => im.setMatrixAt(k, m))
           im.castShadow = r.cast
+          im.userData.prop = r.name
           im.receiveShadow = true
           im.computeBoundingSphere()
           r.parent.add(im)
@@ -193,6 +195,17 @@ export class Props {
 
 /** Shared instance for all biomes. */
 export const props = new Props()
+
+/**
+ * Scans that come out crumpled after simplification (holey brown clumps,
+ * rubble piles, stumps). Banned from every race: nothing places them.
+ */
+export const BANNED_PROPS = new Set<string>([
+  'rock_07', 'rock_09', 'rock_moss_set_01', 'rock_moss_set_02', 'tree_stump_01', 'root_cluster_01',
+  'sand_rocks_small_01', 'bk:sand_rocks_small_01', 'coast_rocks_01', 'bk:coast_rocks_01', 'boulder_01', 'stone_01',
+  // crumpled scanned bushes and twisted trees (they break up when simplified)
+  'shrub_02', 'bk:shrub_02', 'shrub_04', 'bk:shrub_04', 'bk:island_tree_01', 'bk:island_tree_02', 'island_tree_01', 'island_tree_02',
+])
 
 const _q = new THREE.Quaternion()
 const _e = new THREE.Euler()

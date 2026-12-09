@@ -1020,6 +1020,9 @@ html, body {
 .bottom-title p { margin-top: 3px; font-size: 14px; line-height: 1.3; color: rgba(255, 255, 255, 0.85); }
 .cup-races { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; min-width: 0; }
 .track-tile { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 2px; min-height: 66px; padding: 8px 10px; text-align: left; border: 0; border-radius: 4px; background: var(--pic) center / cover no-repeat, linear-gradient(135deg, var(--a), var(--b)); box-shadow: inset 0 -44px 34px -18px rgba(0, 0, 0, 0.72), inset 0 0 0 2px color-mix(in srgb, var(--a) 70%, transparent); transition: transform 0.12s; min-height: 78px; }
+/* still being built: the picture is greyed out */
+.track-tile.soon { filter: grayscale(0.9) brightness(0.7); }
+.track-tile.soon:hover { filter: grayscale(0.7) brightness(0.8); }
 .track-tile:hover { transform: translateY(-2px); }
 .track-tile[aria-pressed="true"] { outline: 3px solid #fff; outline-offset: 1px; }
 .track-name { font-size: 14px; font-weight: 700; line-height: 1.1; }

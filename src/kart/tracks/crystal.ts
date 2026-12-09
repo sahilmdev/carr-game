@@ -537,6 +537,8 @@ function heartCrystal(k: BuildKit, br: Circuit): (f: FrameInfo, last: boolean) =
   const g = new Mesher()
   for (let i = bar.at + 8; i < br.count - 12; i += 7) for (const s of [-1, 1]) {
     const q = br.samples[i]!, rr = br.rights[i]!, l = s * (br.widths[i]! / 2 + 5), y = q.y - 6
+    // (clear of every road, not just this one: one stood on the edge of the main road beside it)
+    if (k.d.roadGap(q.x + rr.x * l, q.z + rr.z * l) < 4.5) continue
     g.add(new THREE.ConeGeometry(1.6, 13 + (i % 5) * 2, 6), trs(q.x + rr.x * l, y + 5, q.z + rr.z * l, i, 1, 0, s * 0.16), 0xb050ff)
   }
   const gm = surface('paint', { rough: 0.2 })

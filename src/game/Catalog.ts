@@ -58,10 +58,9 @@ export const TRACKS: TrackInfo[] = [
   { id: 'volcano', name: 'Volcano Run', blurb: 'Into the mountain, up the spiral inside the cone, and out on the eruption. It blows harder every lap.', tint: ['#ff5a1f', '#3a0e06'], built: true },
   { id: 'bobsleigh', name: 'Bobsleigh Peak', blurb: 'Banked ice, a leap over the ravine, and the cog railway back up.', tint: ['#d9ecff', '#4a6fd0'], built: true },
   { id: 'sky', name: 'Sky Islands', blurb: 'A glass highway above the clouds, and leaps across open air.', tint: ['#8fd6ff', '#f0a070'], built: true },
-  { id: 'carnival', name: 'Midnight Carnival', blurb: 'The circus is on the move: race two trains across the desert at night, over the roofs, through the big top and round the Ferris wheel.', tint: ['#ffd24a', '#40106a'], built: false },
   { id: 'dam', name: 'The Great Dam', blurb: 'The gates open and the river comes for the road.', tint: ['#7fb0c8', '#1c3444'], built: true },
-  { id: 'cranes', name: 'Skyline Cranes', blurb: 'Scaffolding, swinging beams and rooftop jumps.', tint: ['#ffb03a', '#2a3448'], built: true },
-  { id: 'mars', name: 'Mars Colony', blurb: 'Down the mine on the haul road, or chance the robots\' half-built bridge across it. Low gravity, a rift and a mesa to fly.', tint: ['#ff7a4a', '#5a1c10'], built: true },
+  { id: 'cranes', name: 'Skyline Cranes', blurb: 'Scaffolding, swinging beams and rooftop jumps.', tint: ['#ffb03a', '#2a3448'], built: false },
+  { id: 'mars', name: 'Mars Colony', blurb: 'Down the mine on the haul road, or chance the robots\' half-built bridge across it. Low gravity, a rift and a mesa to fly.', tint: ['#ff7a4a', '#5a1c10'], built: false },
   { id: 'manor', name: 'Hollow Manor', blurb: 'The house has turned over: up the wall and across the ceiling of the Long Gallery, the dining room hanging over your head.', tint: ['#8a7ad0', '#1c1630'], built: true },
   { id: 'galleon', name: 'Ghost Galleon Bay', blurb: 'A midnight race through the decks of sunken ships.', tint: ['#4ad0b0', '#0c2030'], built: true },
   { id: 'solar', name: 'Solar Crown', blurb: 'A gold road skimming the surface of a star.', tint: ['#ffcf4a', '#a02a08'], built: false },
@@ -70,21 +69,24 @@ export const TRACKS: TrackInfo[] = [
   { id: 'clock', name: 'Clockwork Tower', blurb: 'Inside a clock the size of a cathedral: gears in the road that carry you or hold you back, a pendulum for a bridge, and a spiral down the mainspring.', tint: ['#f0b040', '#2a1a0c'], built: true },
   { id: 'beanstalk', name: 'Beanstalk', blurb: 'Twice round a beanstalk as tall as a mountain, over leaves that bob like springs, through a castle on the clouds and all the way back down.', tint: ['#6ad84a', '#2a5ab0'], built: true },
   { id: 'saltmirror', name: 'Salt Mirror', blurb: 'Race on the sky. Every car cuts a dry, glowing line through the water: follow one and fly, cross one and slide.', tint: ['#9ad8ff', '#1a1450'], built: true },
-  { id: 'canopy', name: 'Canopy Swing', blurb: 'A temple city above the clouds, and it moves. Hit the plates to turn bridges and slide walls, and let go of the rope at the perfect moment.', tint: ['#f0b050', '#1c5a3a'], built: true },
+  { id: 'canopy', name: 'Canopy Swing', blurb: 'A temple city above the clouds, and it moves. Hit the plates to turn bridges and slide walls, and let go of the rope at the perfect moment.', tint: ['#f0b050', '#1c5a3a'], built: false },
   { id: 'crystal', name: 'Crystal Cavern', blurb: 'Down a sunlit sinkhole on wings, through halls of giant crystal, over a bridge of light, round a glowing geode and up the warm air.', tint: ['#b06aff', '#0c2a3a'], built: true },
-  { id: 'meteor', name: 'Meteor Plateau', blurb: 'A violet night and a meteor shower. Every strike leaves a crater for the rest of the race: drive in to fly, clip the edge and you spin off line.', tint: ['#c070ff', '#1a0c2a'], built: true },
-  { id: 'hourglass', name: 'Hourglass', blurb: 'Inside a giant hourglass in a golden sky. As the sand falls the roads change, and on the last lap the whole hourglass turns over.', tint: ['#f0c050', '#5a2a40'], built: false },
+  { id: 'meteor', name: 'Meteor Plateau', blurb: 'A violet night and a meteor shower. Every strike leaves a crater for the rest of the race: drive in to fly, clip the edge and you spin off line.', tint: ['#c070ff', '#1a0c2a'], built: false },
   { id: 'mirror', name: 'Shattered Mirror', blurb: 'A city of mirror broken into shards in a dawn sky. Bank across tilted shards, drop from one to the next, ride a standing mirror, and see yourself racing upside down in the lake below.', tint: ['#b8e8ff', '#5a6a9a'], built: true },
-  { id: 'snakes', name: 'Snakes and Ladders', blurb: 'A board game the size of a city, floating in the clouds. Climb the ladders, ride the snakes down, dodge the hopping tokens, and watch for the tail that moves.', tint: ['#ffc83a', '#2a7a3a'], built: true },
+  { id: 'snakes', name: 'Snakes and Ladders', blurb: 'A board game the size of a city, floating in the clouds. Climb the ladders, ride the snakes down, dodge the hopping tokens, and watch for the tail that moves.', tint: ['#ffc83a', '#2a7a3a'], built: false },
   { id: 'bolt', name: 'Lightning Bolt', blurb: 'A storm seen from inside. The road is a bolt of light, and the storm keeps striking it: new forks flash open for a few seconds, the road breaks ahead, and a strike that hits you fires you forward.', tint: ['#b8c8ff', '#1a1040'], built: true },
   { id: 'gallery', name: 'The Gallery', blurb: 'Paintings inside paintings. Pick a painting to drive through, easy, moderate or hard; at the line the gallery turns out to be a painting itself. The last lap is the blank canvas of the pen, and the finish is its signature.', tint: ['#f0c860', '#1a1020'], built: true },
   { id: 'planet', name: 'Pocket Planet', blurb: 'A planet so small the world curves away under your wheels. Day and night spin past, and a bridge arches over the canyon for those who dare the short way.', tint: ['#7ae0a0', '#0a1430'], built: true },
   { id: 'horizon', name: 'Event Horizon', blurb: 'A ring of road round a black hole, over its blazing disc. The inner lanes are half the length, but time runs slow there.', tint: ['#ff8a3a', '#05050c'], built: true },
+  { id: 'typewriter', name: 'Typewriter', blurb: 'Over an antique typewriter at night. The keys go down under you as it types, the carriage carries you across and snaps back at the bell, and the paper feeds you up to fly off the top of the page.', tint: ['#e8c070', '#1a1008'], built: true },
+  { id: 'waterfall', name: 'Waterfall Ladder', blurb: 'Up a jungle gorge on wet ledges behind a chain of waterfalls, across the river at the top, then back down off the lip of every fall. The falls push you down, harder every lap.', tint: ['#5ad8c0', '#0c3a2a'], built: true },
+  { id: 'lantern', name: 'Lantern River', blurb: 'A river at night covered in floating lanterns. Cross on a chain of rafts the current swings under you, through a gorge strung with lanterns, along the cliff top and back over the arched bridge.', tint: ['#ffa040', '#0a1430'], built: true },
+  { id: 'sandcastle', name: 'Sandcastle', blurb: 'Round a giant sandcastle on a sunny beach: along the wall, up the spiral round the keep and down the corkscrew slide. The tide comes in every lap, and every wave melts a little more of the castle.', tint: ['#ffc860', '#1a7ab0'], built: true },
 ]
 
 /** The original full journey through every biome. */
 export const GRAND_TOUR: TrackInfo = {
-  id: 'tour', name: 'Grand Tour', blurb: 'The full journey: sea, moon, volcano, snow, sky and city in one lap.', tint: ['#ff3b6b', '#25d9ff'], built: true,
+  id: 'tour', name: 'Grand Tour', blurb: 'The full journey: sea, moon, volcano, snow, sky and city in one lap.', tint: ['#ff3b6b', '#25d9ff'], built: false,
 }
 
 export interface CupInfo { id: string; name: string; tagline: string; color: string; races: string[] }
@@ -92,14 +94,16 @@ export interface CupInfo { id: string; name: string; tagline: string; color: str
 export const CUPS: CupInfo[] = [
   { id: 'comet', name: 'Comet Cup', tagline: 'Places you know, pushed further. Learn to drift, cut and recover.', color: '#ff7a3a', races: ['bay', 'jungle', 'blossom', 'neon'] },
   { id: 'nova', name: 'Nova Cup', tagline: 'The road stops being a road: lava, ice and open air.', color: '#25d9ff', races: ['deep', 'volcano', 'bobsleigh', 'sky'] },
-  { id: 'eclipse', name: 'Eclipse Cup', tagline: 'Built by people, and falling apart around you.', color: '#c05cff', races: ['dam', 'cranes', 'mars', 'clock'] },
+  { id: 'eclipse', name: 'Eclipse Cup', tagline: 'A dam that floods and a tower full of clockwork.', color: '#c05cff', races: ['dam', 'clock'] },
   { id: 'frontier', name: 'Frontier Cup', tagline: 'Wild country: a sandstorm and a beanstalk to the clouds.', color: '#5ad08a', races: ['desert', 'beanstalk'] },
   { id: 'supernova', name: 'Supernova Cup', tagline: 'A haunted house and a ghost fleet.', color: '#ffcf4a', races: ['manor', 'galleon'] },
-  { id: 'wonder', name: 'Wonder Cup', tagline: 'A temple that moves, a crystal cave, a lake that holds the sky and a plateau under falling stars.', color: '#7ae0ff', races: ['canopy', 'crystal', 'saltmirror', 'meteor'] },
-  { id: 'dream', name: 'Dream Cup', tagline: 'A shattered mirror and a board game in the sky.', color: '#ff9ad8', races: ['mirror', 'snakes'] },
+  { id: 'wonder', name: 'Wonder Cup', tagline: 'A crystal cave and a lake that holds the sky.', color: '#7ae0ff', races: ['crystal', 'saltmirror'] },
+  { id: 'dream', name: 'Dream Cup', tagline: 'A city of shattered mirror.', color: '#ff9ad8', races: ['mirror'] },
   { id: 'legend', name: 'Legend Cup', tagline: 'Into the paintings, round a planet you can see all of, along the edge of a black hole, and down a bolt of lightning.', color: '#f0c860', races: ['gallery', 'planet', 'horizon', 'bolt'] },
+  // the newest races, until they're placed in the cups
+  { id: 'new', name: 'New Races', tagline: 'Just built: a typewriter, a ladder of waterfalls, a river of lanterns and a sandcastle.', color: '#ffd27a', races: ['typewriter', 'waterfall', 'lantern', 'sandcastle'] },
   // tracks being finished: shown with their picture, not raceable yet
-  { id: 'soon', name: 'Coming Soon', tagline: 'Still being built. Take a look: you can race it once it is ready.', color: '#8a8aa8', races: ['carnival', 'storm', 'solar', 'hourglass'] },
+  { id: 'soon', name: 'Coming Soon', tagline: 'Still being built. Take a look: you can race it once it is ready.', color: '#8a8aa8', races: ['storm', 'solar', 'cranes', 'mars', 'canopy', 'meteor', 'snakes', 'tour'] },
 ]
 
 export const trackById = (id: string): TrackInfo => (id === GRAND_TOUR.id ? GRAND_TOUR : TRACKS.find((t) => t.id === id)!)

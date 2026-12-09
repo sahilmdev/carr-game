@@ -186,13 +186,17 @@ export const jungle: TrackDef = {
     const ford = c.branches[0]!, tunnel = c.branches[1]!
 
     const dry = (x: number, z: number, y: number) => y > SEA + 4 && riverDist(x, z) > 30
+    // (the walkway's giant trunks first: nothing else grows into them or their platforms)
+    canopy(k)
     forest(k, 'rainforest', d.spots(260, 12, 90, { clear: 9, test: dry }), { scale: [0.75, 1.25], tints: [0xe8f0d0, 0xc8e0b0, 0xf0f4c8] })
     forest(k, 'rainforest', d.spots(240, 90, 320, { clear: 40, test: dry }), { scale: [0.9, 1.4], solid: 0, tints: [0xe0ecc8, 0xc4dcac] })
-    forest(k, 'oak', d.spots(150, 3, 16, { clear: 3.5, test: dry }), { scale: [0.5, 0.8], tints: [0xa8d088, 0x90c078, 0xbcdc90] })
+    // (far enough out that a crown never hangs over the road, the fence or a walkway platform)
+    forest(k, 'oak', d.spots(150, 7, 18, { clear: 6, test: dry }), { scale: [0.5, 0.8], tints: [0xa8d088, 0x90c078, 0xbcdc90] })
     grass(k, { density: 3, reach: 18, height: [0.7, 1.5], colors: [0x5f9a48, 0x4f8a3e, 0x74aa50, 0x3f7a38], test: (_x, _z, y) => y > SEA + 1 })
-    d.prop('fern_02', d.spots(160, 1, 18, { clear: 0.8, test: dry }).map((s) => trs(s.x, s.y, s.z, d.rand() * 6, 1.8 + d.rand() * 2.4)))
-    d.prop('calathea_orbifolia_01', d.spots(50, 1, 14, { clear: 0.8, test: dry }).map((s) => trs(s.x, s.y, s.z, d.rand() * 6, 2.4 + d.rand() * 2)))
-    const flat = (x: number, z: number, y: number) => {
+    // (ferns only on ground they can stand on: never up the cut banks, where they hung in the air)
+    d.prop('fern_02', d.spots(160, 1.5, 18, { clear: 1.2, test: (x, z, y) => dry(x, z, y) && flat(x, z, y) }).map((s) => trs(s.x, s.y, s.z, d.rand() * 6, 1.8 + d.rand() * 2.4)))
+    d.prop('calathea_orbifolia_01', d.spots(50, 1.5, 14, { clear: 1.2, test: (x, z, y) => dry(x, z, y) && flat(x, z, y) }).map((s) => trs(s.x, s.y, s.z, d.rand() * 6, 2.4 + d.rand() * 2)))
+    function flat(x: number, z: number, y: number): boolean {
       const e = 3, gx = w.terrainAt(x + e, z) - w.terrainAt(x - e, z), gz = w.terrainAt(x, z + e) - w.terrainAt(x, z - e)
       return Math.hypot(gx, gz) / (2 * e) < 0.35 && y > SEA + 1
     }
@@ -204,9 +208,8 @@ export const jungle: TrackDef = {
     // (no stilt huts, palms, crates or ruined columns here: taken out on request)
     ropeBridge(k)
     const fall = falls(k)
-    canopy(k)
     const trap = temple(k, tunnel)
-    giantTree(k, -40, -70)
+    void giantTree // (the giant cone-shaped tree: taken out on request)
 
     // rain, mud and the river: what changes each lap
     const rain = drift(k, 900, 0xcfe0ea, 1.6, 42, true)
@@ -367,11 +370,12 @@ function canopy(k: BuildKit): void {
     if (i - lastAt < 16) continue
     lastAt = i
     const r = c.rights[i]!, half = c.widths[i]! / 2, s = (i / 16) % 2 < 1 ? 1 : -1
-    const x = p.x + r.x * s * (half + 7), z = p.z + r.z * s * (half + 7), g = w.terrainAt(x, z)
+    const x = p.x + r.x * s * (half + 11), z = p.z + r.z * s * (half + 11), g = w.terrainAt(x, z)
     // a giant trunk carrying a ring platform at deck height
     deck.add(new THREE.CylinderGeometry(2.6, 3.6, p.y - g + 26, 12), trs(x, (p.y + g + 26) / 2, z), 0x5a4c3e)
     deck.add(new THREE.CylinderGeometry(6, 6, 0.6, 16), trs(x, p.y - 0.6, z), 0x6a4a2c)
     spots.push(new THREE.Vector3(x, p.y + 18, z))
+    w.addPost(x, z, 7)
     // the walkway's own posts down to the ground
     for (const e of [-1, 1]) deck.post(0.3, 0.3, p.y - g, p.x + r.x * e * (half - 0.4), g, p.z + r.z * e * (half - 0.4), 0x4a3524, 6)
   }

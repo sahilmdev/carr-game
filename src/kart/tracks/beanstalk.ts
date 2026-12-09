@@ -87,7 +87,8 @@ export const beanstalk: TrackDef = {
   shoulder: 16,
   accent: 0x6ad84a,
   far: 0x6a9a4a,
-  farY: 0,
+  // (below the lowest the road goes: at 0 it covered the road where it dips after the descent)
+  farY: -4,
   rails: 'wood',
   piers: 'none',
   maxBank: 0.16,

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { trs } from '../../game/biomes/kit'
-import { props, type PropName } from '../../game/biomes/Props'
+import { props, BANNED_PROPS, type PropName } from '../../game/biomes/Props'
 import type { Biome, BuildKit } from '../types'
 import { forest, type Species } from './foliage'
 
@@ -221,6 +221,7 @@ export function roadside(k: BuildKit): number {
   const jobs: Promise<void>[] = []
   for (const it of kit) {
     if (o.bands && !o.bands.includes(it.band)) continue
+    if (it.prop && BANNED_PROPS.has(it.prop)) continue
     const clump = it.clump ?? 1
     const n = Math.round((it.perKm * total * density) / clump)
     if (n < 1) continue

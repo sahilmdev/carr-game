@@ -134,6 +134,9 @@ export class KartApp {
   private previewPos = 0
   private bestLap = 0
   private leaderLap = 1
+  /** Seconds left once the winner is home (-1: nobody is yet). At 0 the race ends where everyone stands. */
+  private timeUp = -1
+  private static readonly TIME_UP = 30
   /** Your best lap, raced as a see-through car (single races only: set by the menu). */
   ghostOn = false
   /** Time trial: you alone against the clock and your ghost, no rivals, no items. */
@@ -861,6 +864,7 @@ export class KartApp {
     this.ended = false
     this.wrongT = 0
     this.leaderLap = 1
+    this.timeUp = -1
     this.newsLap = 1
     this.newsT = 0
     this.autoPlayer = null
@@ -1129,6 +1133,7 @@ export class KartApp {
     if (!this.solo) this.stepItems(dt, press, !!keys.brake)
     this.holdStartWall()
     this.laps_()
+    if (this.phase === 'racing') this.clockOut(dt)
     if (this.ghost && this.phase === 'racing') {
       const t = (this.raceMs - this.player!.lapStart) / 1000
       this.ghost.record(t, this.car.mesh)
@@ -1170,9 +1175,12 @@ export class KartApp {
     if (boost && !this.wasBoost) { this.audio.playBoost(); this.shake.addTrauma(0.15) }
     this.wasBoost = boost
     this.drifted(dt)
+    // (the chase camera carries on from where IT was, not from a look-round)
+    if (this.looked) { this.gfx.camera.position.copy(this._chasePos); this.looked = false }
     this.chase.update(this.gfx.camera, car, dt)
     this.rampCamera(dt)
     this.unblockCamera(car.position)
+    this.lookAround(dt)
     // a rival right up against the camera (they roll round the tube walls past
     // it) hides until it moves off, instead of filling the screen with its body
     const cp = this.gfx.camera.position
@@ -1207,6 +1215,43 @@ export class KartApp {
   }
   private wasBoost = false
   private rushFx = 0
+
+  /**
+   * Hold Z, X or C to look left, right or behind: the camera swings round to
+   * look out that way from just above the car, and back when you let go.
+   */
+  /**
+   * Look left, right or behind. The camera swings round the car on the chase
+   * camera's own (already smoothed) offset, so it never jitters with drifting:
+   * behind is an instant cut, like the look-back in kart racers; the sides
+   * swing round quickly and ease out.
+   */
+  private lookAround(dt: number): void {
+    const i = this.input, left = i.isDown('KeyZ'), right = i.isDown('KeyX'), back = i.isDown('KeyC')
+    const on = (left || right || back) && !this.driver
+    // left: the camera goes round to the car's right and looks across it
+    const want = !on ? 0 : back ? Math.PI : left ? Math.PI / 2 : -Math.PI / 2
+    if (back || this.lookBack) this.lookA = want
+    else this.lookA += (want - this.lookA) * Math.min(1, dt * 16)
+    this.lookBack = back && on
+    if (Math.abs(this.lookA) < 0.003) { this.lookA = 0; return }
+    const p = this.car.position, cam = this.gfx.camera
+    this._chasePos.copy(cam.position)
+    this.looked = true
+    const v = this._camTo.subVectors(cam.position, p)
+    const h = v.y
+    v.y = 0
+    const dist = Math.max(5, v.length())
+    v.applyAxisAngle(this._yAxis, this.lookA).setLength(dist)
+    cam.position.set(p.x + v.x, p.y + Math.max(h, 1.8), p.z + v.z)
+    cam.up.set(0, 1, 0)
+    cam.lookAt(p.x - v.x * 0.6, p.y + 1.1, p.z - v.z * 0.6)
+  }
+  private lookA = 0
+  private looked = false
+  private readonly _chasePos = new THREE.Vector3()
+  private lookBack = false
+  private readonly _yAxis = new THREE.Vector3(0, 1, 0)
 
   private rampK = 0
   /**
@@ -1384,12 +1429,33 @@ export class KartApp {
     void pl
   }
 
+  /** Once the winner is home the rest get a set time; then the race ends and places stand as they are. */
+  private clockOut(dt: number): void {
+    if (this.timeUp < 0) {
+      if (!this.racers.some((r) => r.finished)) return
+      this.timeUp = KartApp.TIME_UP
+    }
+    this.timeUp -= dt
+    if (this.timeUp > 0) return
+    this.timeUp = -1
+    // everyone still out is placed by how far round they are, with the time their pace would bring them home in
+    const total = this.laps * (this.circuit?.count ?? 1)
+    let last = Math.max(0, ...this.racers.filter((r) => r.finished).map((r) => r.finishMs))
+    for (const r of this.order()) {
+      if (r.finished) continue
+      r.finished = true
+      r.finishMs = last = Math.max(last + 350, this.raceMs * total / Math.max(r.progress, total * 0.05))
+    }
+    this.ui.toast('TIME UP')
+    this.finish()
+  }
+
   private wrongWay(dt: number): void {
     const pl = this.player!, t = pl.path.tangents[pl.pi]!
     const f = this.car.getForwardDir(this._fwd)
     const wrong = f.x * t.x + f.z * t.z < -0.35 && this.car.getSpeed() > 6
     this.wrongT = wrong ? this.wrongT + dt : 0
-    this.ui.warn(this.wrongT > 1 ? 'WRONG WAY' : null)
+    this.ui.warn(this.wrongT > 1 ? 'WRONG WAY' : this.timeUp >= 0 ? `RACE ENDS IN ${Math.ceil(this.timeUp)}` : null)
   }
 
   /** Soft contact shadows, so cars sit on the road. */

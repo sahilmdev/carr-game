@@ -7,7 +7,7 @@ import { mountainRing } from '../art/terrain'
 import type { BuildKit, TrackDef, TrackPoint } from '../types'
 import type { Circuit } from '../Circuit'
 import type { Solid } from '../World'
-import { arrows, crates, gantry, glow, mist, petals, stands } from './parts'
+import { arrows, gantry, glow, mist, petals, stands } from './parts'
 
 /*
  * Blossom Pass, as a pilgrimage up the mountain at sunset. Leave the lakeside
@@ -188,7 +188,7 @@ export const blossom: TrackDef = {
     d.prop('rock_09', d.spots(34, 6, 30, { clear: 6, test: flat }).map((s) => trs(s.x, s.y - 0.4, s.z, d.rand() * 6, 2 + d.rand() * 2)), 0.9)
     d.prop('bk:celandine_01', d.spots(240, 1.2, 16, { clear: 1, test: land }).map((s) => trs(s.x, s.y, s.z, d.rand() * 6, 2 + d.rand() * 1.5)))
     d.prop('shrub_04', d.spots(50, 2, 24, { clear: 1.5, test: land }).map((s) => trs(s.x, s.y, s.z, d.rand() * 6, 1.4 + d.rand())))
-    crates(d, d.spots(8, 2, 7, { from: 0.0, to: 0.1, clear: 1.5 }), 0xc89a7a)
+    // (no crates: taken out on request)
 
     gates(k)
     const flame = lanterns(k)

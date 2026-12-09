@@ -30,7 +30,7 @@ const sc = (q: TrackPoint): TrackPoint => [q[0] * K, q[1], q[2] * K, q[3]]
 const RAW: TrackPoint[] = [
   // 0: a short salt causeway for the grid, then straight out onto the water
   [0, 0.6, 0],
-  [120, 0.12, -2, { ...MIR, w: 36, pad: 0 }],
+  [120, 0.12, -2, { ...MIR, w: 36 }],
   [225, 0.12, 8, MIR],
   // 3: the Mirror
   [320, 0.12, 30, MIR],
@@ -56,7 +56,7 @@ const RAW: TrackPoint[] = [
   // 21: the trench rejoins
   [172, 2, -514],
   // the pink lagoon's causeway
-  [70, 1, -478, { w: 16, pad: 0 }],
+  [70, 1, -478, { w: 16 }],
   [-24, 1, -534, { w: 16 }],
   [-122, 1, -474, { w: 16, items: true }],
   [-220, 1, -528, { w: 16 }],
@@ -145,7 +145,7 @@ export const saltmirror: TrackDef = {
   branches: [{
     // the cutters' trench: straight through, one block wide
     name: "Cutters' trench", from: 17, to: 21, odds: 0.45,
-    points: [[488, 1.6, -540, { w: 12 }], [400, 0.8, -546, { w: 11 }], [300, 0.8, -540, { w: 11, pad: 0 }], [232, 1.6, -530, { w: 12 }]].map((q) => sc(q as TrackPoint)),
+    points: [[488, 1.6, -540, { w: 12 }], [400, 0.8, -546, { w: 11 }], [300, 0.8, -540, { w: 11 }], [232, 1.6, -530, { w: 12 }]].map((q) => sc(q as TrackPoint)),
   }],
   ground(x, z) {
     let h = -0.1
@@ -170,7 +170,7 @@ export const saltmirror: TrackDef = {
   async build(k) {
     const { circuit: c, world: w, d, root } = k
     gantry(k, 'Salt Mirror', '#8ae0ff')
-    arrows(k, 0x8ae0ff)
+    arrows(k, 0x8ae0ff, { out: 4 })
     const U = { uDusk: { value: 0 }, uNight: { value: 0 }, uT: { value: 0 } }
     const dome = new THREE.Mesh(new THREE.SphereGeometry(5000, 48, 24), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false, uniforms: U,
@@ -212,7 +212,8 @@ export const saltmirror: TrackDef = {
     /** Salt pillars on the Mirror: drift round them. Clear of the middle lane. */
     const pillars: { x: number; z: number; r: number }[] = []
     for (let i = 0; i < c.count; i++) {
-      if (c.deck[i] !== 6 || c.widths[i]! < 39) continue
+      // (none any more: they stood on the lane, half sunk in the Mirror, and read as see-through)
+      if (c.deck[i] !== 6 || c.widths[i]! < 39 || c.count > 0) continue
       if (pillars.some((q) => Math.hypot(q.x - c.samples[i]!.x, q.z - c.samples[i]!.z) < 74)) continue
       if (c.items.some((j) => Math.abs(j - i) < 16)) continue
       const side = pillars.length % 2 ? 1 : -1, lat = side * (12 + (pillars.length % 3) * 2), p = c.samples[i]!, r = c.rights[i]!
@@ -229,6 +230,8 @@ export const saltmirror: TrackDef = {
       if (d.roadGap(x, z) < 13 || w.terrainAt(x, z) > 0.2) continue
       const s = 0.8 + d.rand() * 2.4
       upright.add(new THREE.ConeGeometry(s * 1.5, s * 1.7, 9), trs(x, s * 0.82, z), 0xf6f8f8)
+      // (solid: drive into one and it stops you)
+      w.addPost(x, z, s * 1.2)
     }
     place(k, upright, surface('stone', { rough: 0.75 }))
     const inWater = (m: Mesher, tone: number): void => {

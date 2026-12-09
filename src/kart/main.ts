@@ -493,6 +493,8 @@ function closePause(): void {
   pausedForSettings = false
 }
 $('pause-resume').addEventListener('click', closePause)
+// leaving the tab pauses the race, the same as the pause button
+document.addEventListener('visibilitychange', () => { if (document.hidden && pauseEl.classList.contains('hidden')) openPause() })
 $('pause-settings').addEventListener('click', openSettings)
 $('pause-restart').addEventListener('click', () => { closePause(); void beginRace() })
 $('pause-exit').addEventListener('click', askQuit)

@@ -18,6 +18,8 @@ export function tidyProps(root: THREE.Object3D, circuit: Circuit, world: World):
   // picture gone but its collision left behind was an invisible wall)
   const dropped: { x: number; z: number; r: number }[] = []
   const at = new THREE.Vector3()
+  const origins = new Set<string>()
+  const originKey = (v: THREE.Vector3): string => `${Math.round(v.x * 20)},${Math.round(v.y * 20)},${Math.round(v.z * 20)}`
   root.traverse((o) => {
     if (o.userData['keep']) return
     let p: THREE.Object3D | null = o
@@ -65,6 +67,7 @@ export function tidyProps(root: THREE.Object3D, circuit: Circuit, world: World):
         // on the road: take it away
         at.setFromMatrixPosition(m4).applyMatrix4(m.matrixWorld)
         dropped.push({ x: at.x, z: at.z, r: Math.max(1.2, foot * 0.3) })
+        origins.add(originKey(at))
         m.setMatrixAt(q, zero)
         changed = true
         removed++
@@ -78,6 +81,21 @@ export function tidyProps(root: THREE.Object3D, circuit: Circuit, world: World):
           solid++
         }
       }
+    }
+    if (changed) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere() }
+  }
+  // a tree is several meshes sharing one placement (trunk, crown...): when
+  // one part went, the rest go too, or the crown was left floating in the air
+  if (origins.size) for (const m of meshes) {
+    let changed = false
+    for (let q = 0; q < m.count; q++) {
+      m.getMatrixAt(q, m4)
+      if (m4.elements[0] === 0 && m4.elements[5] === 0 && m4.elements[10] === 0) continue
+      at.setFromMatrixPosition(m4).applyMatrix4(m.matrixWorld)
+      if (!origins.has(originKey(at))) continue
+      m.setMatrixAt(q, zero)
+      changed = true
+      removed++
     }
     if (changed) { m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere() }
   }

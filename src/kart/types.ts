@@ -107,6 +107,8 @@ export interface RoadStyle {
   edgeLine?: number
   /** Dust gathered at the edges. */
   grime?: number
+  /** Colour of a raised road's edges and underside (default bridge concrete). */
+  under?: number
   tone?: number
   /** Photo set used for dirt decks. */
   dirt?: string
@@ -117,6 +119,8 @@ export interface RoadStyle {
   /** Colour of a steel-plate deck (sRGB hex), and how metallic it is (0–1). */
   steel?: number
   steelMetal?: number
+  /** How frosted a glass deck is (default 0.45): rougher spreads the sun's reflection out instead of a white blot. */
+  glassRough?: number
   /** Brightness of wooden decks (1 = as painted); lower it under strong moonlight. */
   wood?: number
 }

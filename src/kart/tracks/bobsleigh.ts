@@ -82,8 +82,10 @@ const BRANCHES = [
       [436, 120, 222, { deck: 'dirt', rail: '', w: 15 }],
       [442, 121, 246, { deck: 'dirt', rail: '', w: 15, gap: true }],
       [448, 113, 272, { deck: 'dirt', rail: '', w: 15 }],
-      [470, 104, 298, { deck: 'dirt', rail: '', w: 15 }],
-      [500, 97, 314, { deck: 'dirt', rail: '', w: 16 }],
+      // (it comes down to the chute's own level and onto ice before it meets it: the brown
+      // dirt used to end in mid-air above the chute, like an unfinished ramp)
+      [470, 102, 298, { deck: 'ice', rail: '', w: 15 }],
+      [500, 95.2, 314, { deck: 'ice', rail: '', w: 16 }],
     ] as TrackPoint[],
   },
   {
@@ -174,7 +176,8 @@ export const bobsleigh: TrackDef = {
   async build(k) {
     const { circuit: c, world: w, d, root } = k
     gantry(k, 'Bobsleigh Peak', '#7fd0ff')
-    arrows(k, 0x4fa8ff)
+    // (up above the chute's snow walls, which hid the lower half)
+    arrows(k, 0x4fa8ff, { bend: 0.42, lift: 3.5 })
     channel(k)
     mountainRing(root, 150, 200, { inner: 1500, outer: 3800, height: 1050, base: -30, rock: 0x6a7686, snow: 0xf4f8ff, snowLine: 0.3, seed: 15 })
     const trail = c.branches[0]!, ice = c.branches[1]!
@@ -371,10 +374,7 @@ function skiJump(k: BuildKit): void {
       if (p.y - g > 1.5) m.post(0.6, 0.7, p.y - g, x, g, z, 0x7a8088, 8)
     }
   }
-  // the judges' tower beside the landing hill
-  const jx = 250, jz = -240, jy = w.terrainAt(jx, jz)
-  m.box(8, 22, 8, jx, jy + 11, jz, 0x8a9098).box(10, 4, 10, jx, jy + 24, jz, 0x5a6068)
-  w.addBox(jx, jz, 4, 4)
+  // (no judges' tower: taken out on request)
   place(k, m, surface('concrete'))
   // a line of red flags marking the landing hill
   const flags = new Mesher()

@@ -306,8 +306,11 @@ export class Circuit {
       // past the end of the road (a gap's edge): the road stops here, it
       // doesn't carry on through the air to the nearest sample over the gap
       const t = this.tangents[i]!, th = Math.hypot(t.x, t.z) || 1
-      if (Math.abs((dx * t.x + dz * t.z) / th) > 2.6) continue
-      const ry = p.y + lat * Math.tan(this.banks[i]!) + this.lift(i, lat)
+      const along = (dx * t.x + dz * t.z) / th
+      if (Math.abs(along) > 2.6) continue
+      // (up or down the slope from the sample, not the sample's own height: between
+      // samples on a hill the car sat a quarter of a metre into the road)
+      const ry = p.y + along * (t.y / th) + lat * Math.tan(this.banks[i]!) + this.lift(i, lat)
       // at the far edge of a gap, a car that comes in low hits the edge: it
       // can't step up onto the road the way it would climbing a slope
       const edge = this.gap[i - 1] || this.gap[i - 2] || this.gap[i + 1] || this.gap[i + 2]

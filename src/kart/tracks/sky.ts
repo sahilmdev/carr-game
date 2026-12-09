@@ -398,16 +398,28 @@ export const sky: TrackDef = {
     balloon.box(2, 1.4, 2, 0, 0, 0, 0x5a4029)
     const balloons = new THREE.InstancedMesh(balloon.build(), surface('paint'), 7)
     const bspots = Array.from({ length: 7 }, (_, q) => ({ x: Math.cos(q * 0.9) * (300 + q * 90), z: Math.sin(q * 0.9) * (300 + q * 80) - 120, y: 90 + (q % 3) * 40, ph: q * 1.3 }))
+    // (never down among the roads: one floated across the glass highway and you drove through it)
+    {
+      const pts = k.circuit.all.flatMap((o) => o.samples.filter((_, j) => j % 3 === 0))
+      for (const b of bspots) {
+        for (const p of pts) if (Math.hypot(p.x - b.x, p.z - b.z) < 40 && b.y - 12 < p.y + 45) b.y = p.y + 57
+      }
+    }
     balloons.frustumCulled = false
     root.add(balloons)
 
     // far cloud banks for depth
     const tex = cloudTexture()
+    // (kept well clear of every road: one close by stood across it like a white screen)
+    const roads = k.circuit.all.flatMap((o) => o.samples.filter((_, j) => j % 4 === 0))
     for (let q = 0; q < 34; q++) {
-      const a = d.rand() * 6.28, r = 500 + d.rand() * 1700
+      const a = d.rand() * 6.28, wide = 300 + d.rand() * 420
+      let r = 500 + d.rand() * 1700
+      const x = () => 100 + Math.cos(a) * r, z = () => -150 + Math.sin(a) * r
+      while (r < 4000 && roads.some((p) => Math.hypot(p.x - x(), p.z - z()) < wide / 2 + 260)) r += 60
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xfff6ec, transparent: true, opacity: 0.8, depthWrite: false }))
-      s.position.set(100 + Math.cos(a) * r, -30 + d.rand() * 90, -150 + Math.sin(a) * r)
-      s.scale.set(300 + d.rand() * 420, 110 + d.rand() * 160, 1)
+      s.position.set(x(), -30 + d.rand() * 90, z())
+      s.scale.set(wide, 110 + d.rand() * 160, 1)
       root.add(s)
     }
 

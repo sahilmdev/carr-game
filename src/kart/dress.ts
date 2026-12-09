@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { props, type PropName } from '../game/biomes/Props'
+import { props, BANNED_PROPS, type PropName } from '../game/biomes/Props'
 import { treePool, type TreeKind } from '../game/Trees'
 import { lumpy, rng, trs } from '../game/biomes/kit'
 import type { AssetLoader } from '../game/AssetLoader'
@@ -122,7 +122,7 @@ export class Dresser {
    * `range` 0 keeps them always drawn: landmarks that are seen from afar.
    */
   prop(name: PropName, mats: THREE.Matrix4[], solid = 0, tint?: THREE.Color, range = 260): void {
-    if (!mats.length) return
+    if (!mats.length || BANNED_PROPS.has(name)) return
     if (GREEN_PROPS.test(name) && !allowedPlant(this.biome, 'oak')) {
       // leafy plants: dried out where green can't grow, gone where nothing grows
       if (this.biome === 'arid' || this.biome === 'volcanic') tint = this.biome === 'arid' ? new THREE.Color(0.95, 0.8, 0.55) : new THREE.Color(0.45, 0.38, 0.34)
@@ -146,6 +146,7 @@ export class Dresser {
         for (const list of cells.values()) {
           const im = this.instanced(part.geometry, mat, list, false)
           im.userData['shared'] = true
+          im.userData['prop'] = name
           if (!range) continue
           const c = list[0]!.elements
           this.cells.push({ o: im, x: c[12]!, z: c[14]!, range })

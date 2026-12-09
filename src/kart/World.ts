@@ -117,6 +117,8 @@ export interface WallRide {
   /** Which edge: 1 right, -1 left. */
   side: number
   h: number
+  /** How far the car tips onto its side at the top (radians; default 1.3). */
+  tilt?: number
 }
 
 /**
@@ -197,10 +199,15 @@ export class World {
         const dx = this.x0 + i * CELL - p.x, dz = this.z0 + j * CELL - p.z
         const d = Math.hypot(dx, dz) - half
         const lat = THREE.MathUtils.clamp(dx * rt.x + dz * rt.z, -half, half)
-        const y = p.y + lat * tilt
+        // the surface level with this cell: across the road's tilt, and up or down
+        // its slope from the sample (on a steep road the sample a few metres
+        // further down pressed the ground a metre or more under the tarmac here)
+        const tg = c.tangents[s]!, tl = Math.hypot(tg.x, tg.z) || 1
+        const along = (dx * tg.x + dz * tg.z) / tl
+        const y = p.y + lat * tilt + THREE.MathUtils.clamp(along, -CELL, CELL) * (tg.y / tl)
         if (d < dist[k]!) { dist[k] = d; roadY[k] = y }
         // a cell within a few metres of the tarmac must sit under it (cells are 5 m apart)
-        if (d < CELL + 1 && y < under[k]!) under[k] = y
+        if (d < CELL + 1 && Math.abs(along) < CELL && y < under[k]!) under[k] = y
       }
     }
     for (let k = 0; k < dist.length; k++) {
@@ -215,7 +222,7 @@ export class World {
     // round it may stand above the surface there (half-pipes, steep banks)
     for (const c of this.circuit.all) for (let s = 0; s < c.count; s++) {
       if (c.raised[s] || c.tube[s] || Math.abs(c.tilt(s)) > 0.1) continue
-      const half = c.widths[s]! / 2
+      const half = c.widths[s]! / 2, tg = c.tangents[s]!, tl = Math.hypot(tg.x, tg.z) || 1
       for (let lat = -half - 1; lat <= half + 1; lat += 2) {
         c.at(s, lat, -0.35, edgeP)
         const gi = Math.floor((edgeP.x - this.x0) / CELL), gj = Math.floor((edgeP.z - this.z0) / CELL)
@@ -223,8 +230,13 @@ export class World {
           const i = gi + a, j = gj + b
           if (i < 0 || j < 0 || i >= this.nx || j >= this.nz) continue
           const k = j * this.nx + i, h = this.heights[k]!
+          // the surface level with that cell, up or down the slope from this point
+          // (a cell a few metres uphill was pulled down to this point's height, leaving
+          // the road on a ledge a metre or more above the ground on steep stretches)
+          const along = ((this.x0 + i * CELL - edgeP.x) * tg.x + (this.z0 + j * CELL - edgeP.z) * tg.z) / tl
+          const top = edgeP.y + along * (tg.y / tl)
           // (ground that belongs to another road well above stays)
-          if (h > edgeP.y && h - edgeP.y < 5) this.heights[k] = edgeP.y
+          if (h > top && h - top < 5) this.heights[k] = top
         }
       }
     }

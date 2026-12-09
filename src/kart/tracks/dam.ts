@@ -482,22 +482,7 @@ function buildPowerHouse(k: BuildKit): void {
   gen.add(new THREE.CylinderGeometry(0.9, 0.9, 2.6, 16), trs(0, 5.6, 0), 0x3a4048)
   d.instanced(gen.build(), surface('metal', { rough: 0.45 }), turbines)
   for (const m of turbines) w.addPost(m.elements[12]!, m.elements[14]!, 4.4)
-  // penstocks: three great pipes coming down the bank from the dam
-  const pipes = new Mesher()
-  for (let q = 0; q < 3; q++) {
-    const pts = [new THREE.Vector3(-156 + q * 7, 22, 236), new THREE.Vector3(-130 + q * 7, 14, 330), new THREE.Vector3(-104 + q * 6, 8, 470)]
-    for (let s = 0; s < pts.length - 1; s++) {
-      const a = pts[s]!, b = pts[s + 1]!
-      for (let u = 0; u < 1; u += 0.1) {
-        const p = a.clone().lerp(b, u), p2 = a.clone().lerp(b, u + 0.1)
-        p.y = Math.max(p.y, w.terrainAt(p.x, p.z) + 2.2)
-        p2.y = Math.max(p2.y, w.terrainAt(p2.x, p2.z) + 2.2)
-        pipes.bar(p, p2, 1.5, 0x3e5a48, 14)
-        pipes.box(4, Math.max(0.5, p.y - w.terrainAt(p.x, p.z)), 1.2, p.x, (p.y + w.terrainAt(p.x, p.z)) / 2 - 0.5, p.z, 0x9a968c)
-      }
-    }
-  }
-  place(k, pipes, surface('metal', { rough: 0.55 }))
+  // (no penstock pipes down the bank: taken out on request)
 }
 
 /** The bridge over the side canyon, with its middle span fallen into the water. */
@@ -614,9 +599,13 @@ function sluice(k: BuildKit, ch: import('../Circuit').Circuit): (open: boolean, 
   const sign = canvasTexture(256, 64, (g, W, H) => {
     for (let x = 0; x < W; x += 32) { g.fillStyle = (x / 32) % 2 ? '#121418' : '#e8c020'; g.fillRect(x, 0, 32, H) }
   })
-  const plate = new THREE.Mesh(new THREE.BoxGeometry(half * 2, 5, 0.6), [surface('metal', { rough: 0.5 }), surface('metal', { rough: 0.5 }), surface('metal'), surface('metal'), new THREE.MeshStandardMaterial({ map: sign }), new THREE.MeshStandardMaterial({ map: sign })])
-  plate.position.set(p.x, p.y + 2.5, p.z)
+  // (fills the whole frame when shut, so there's no mistaking it: lap 1 it's closed)
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(half * 2, 12.6, 0.6), [surface('metal', { rough: 0.5 }), surface('metal', { rough: 0.5 }), surface('metal'), surface('metal'), new THREE.MeshStandardMaterial({ map: sign }), new THREE.MeshStandardMaterial({ map: sign })])
+  plate.position.set(p.x, p.y + 6.3, p.z)
   plate.rotation.y = yaw
+  // (it stands on the road on purpose: the road clean-up must leave it, or the
+  // wall stayed while the plate vanished, and the gate looked open but wasn't)
+  plate.userData['keep'] = true
   k.root.add(plate)
   k.world.addPost(p.x + r.x * (half + 0.8), p.z + r.z * (half + 0.8), 1)
   k.world.addPost(p.x - r.x * (half + 0.8), p.z - r.z * (half + 0.8), 1)
@@ -625,7 +614,9 @@ function sluice(k: BuildKit, ch: import('../Circuit').Circuit): (open: boolean, 
   let lift = 0
   return (open, dt) => {
     lift += ((open ? 1 : 0) - lift) * Math.min(1, dt * 0.8)
-    plate.position.y = p.y + 2.5 + lift * 10
-    solid.top = lift > 0.5 ? -1e6 : 1e6
+    // up into the top of the frame, and only passable once it's clear of the car
+    plate.position.y = p.y + 6.3 + lift * 7.5
+    plate.scale.y = 1 - lift * 0.86
+    solid.top = lift > 0.7 ? -1e6 : 1e6
   }
 }

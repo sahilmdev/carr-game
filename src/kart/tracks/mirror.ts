@@ -3,7 +3,8 @@ import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 import { canvasTexture, softDot, trs } from '../../game/biomes/kit'
 import { Mesher, place } from '../art/arch'
 import type { BuildKit, FrameInfo, TrackDef, TrackPoint } from '../types'
-import { arrows, edgeLights, findGap, gantry, glow, movingDeck } from './parts'
+import type { Platform } from '../World'
+import { arrows, edgeLights, findGap, gantry, glow, movingDeck, roadZones } from './parts'
 
 /*
  * Shattered Mirror World: a city of mirror broken into shards, hanging in a
@@ -13,8 +14,11 @@ import { arrows, edgeLights, findGap, gantry, glow, movingDeck } from './parts'
  * drifts sideways under you on its way to the next. Far below, the lake shows
  * you your own car, racing upside down.
  *
- * Lap 2: the shards drift further apart. Last lap: they start to come back
- * together, and the drifting sliver swings wide.
+ * Lap 2: the shards drift further apart and the mirror lake rises up towards
+ * the road. Last lap: reality breaks. A bang, a white flash, and the shards
+ * under some stretches blow apart: you hover across a lane of light where the
+ * road was, race over bare glass with nothing under it, and the start straight
+ * buckles into a zig-zag of glass ramps.
  */
 const R = { raised: true } as const
 const RL = { raised: true, rail: 'LR' } as const
@@ -28,7 +32,7 @@ const RAW: TrackPoint[] = [
   [480, 58, 150, { ...R, bank: 10 }],
   [520, 66, 300, { ...RL, items: true }],
   // 5: off the top shard, down onto the next
-  [470, 70, 410, { ...R, pad: 0 }],
+  [470, 70, 410, { ...RL, pad: 0 }],
   [446, 70, 434, { ...R, gap: true }],
   [420, 64, 458, { ...RL }],
   [376, 62, 500, { ...RL }],
@@ -37,7 +41,7 @@ const RAW: TrackPoint[] = [
   [80, 60, 570, { ...R, rail: 'L', w: 20 }],
   [-80, 58, 530, { ...RL, pad: 0 }],
   // 11: off another edge
-  [-196, 54, 454, { ...R, pad: 0 }],
+  [-196, 54, 454, { ...RL, pad: 0 }],
   [-218, 54, 432, { ...R, gap: true }],
   [-240, 48, 410, { ...RL }],
   [-272, 46, 378, { ...RL }],
@@ -66,7 +70,7 @@ export const mirror: TrackDef = {
   biome: 'space',
   roadside: { skip: true },
   name: 'Shattered Mirror',
-  news: ['THE SHARDS DRIFT APART', 'THE MIRROR IS MENDING'],
+  news: ['THE LAKE IS RISING', 'REALITY BREAKS'],
   ambience: 'sky',
   width: 18,
   bank: 2.6,
@@ -79,13 +83,14 @@ export const mirror: TrackDef = {
   sea: -20,
   groundBelow: 1e6,
   farY: -1e6,
-  road: { lines: 'plain', grime: 0x8aa0b8, edgeLine: 0xf4fbff, steel: 0xc8d4e0, steelMetal: 0.9, lift: 0.12 },
+  road: { lines: 'plain', grime: 0x8aa0b8, edgeLine: 0xf4fbff, steel: 0xc8d4e0, steelMetal: 0.9, lift: 0.12, glassRough: 0.78 },
   terrain: { layers: ['snow_02', 'snow_02', 'snow_02', 'snow_02'], tile: [20, 20, 20, 20], tints: [0xffffff, 0xffffff, 0xffffff, 0xffffff] },
   look: {
     tod: 'morning', generatedSky: true, top: [0.1, 0.16, 0.46], horizon: [1.0, 0.56, 0.62], mix: 0.9,
     // (turned down: the glass road read washed out in full light)
     fog: [0.5, 0.42, 0.6], fogDensity: 0.00018, fogBase: -60, fogFall: 0.004, sunGlow: 0.55, shafts: 0.25,
-    exposure: 0.78, sun: 1.15, hemi: 0.55, bloom: 0.36, env: 0.72,
+    // (sun down a touch: heading into it, its reflection lay across the glass road in a white blot)
+    exposure: 0.78, sun: 0.85, hemi: 0.64, bloom: 0.32, env: 0.72,
     grade: [1.1, 1.06, 0.006, 0.006, 0.012, 1.02, 1.0, 1.04, 0.26],
   },
   intro: [
@@ -107,6 +112,13 @@ export const mirror: TrackDef = {
     arrows(k, 0xb8e8ff)
     edgeLights(k, new THREE.Color(1.6, 2.2, 2.8), { spacing: 22 })
     const glass = mirrorMaterial()
+    // where reality breaks on the last lap: the sample runs of each stretch
+    const at = (n: number): number => c.track(POINTS[n]![0], POINTS[n]![2], 0, c.count, POINTS[n]![1])
+    const HOVER: [number, number][] = [[at(2) + 4, at(4) - 6], [at(14) + 4, at(16) - 10]]
+    const BARE: [number, number][] = [[at(7) + 4, at(8)], [at(18) + 4, at(20)]]
+    const inRuns = (i: number, runs: [number, number][]): boolean => runs.some(([a, b]) => i >= a && i <= b)
+    const breaking = (i: number): boolean => inRuns(i, HOVER) || inRuns(i, BARE)
+    const pieces: THREE.Mesh[] = []
 
     // ── the shards under the road: each stretch a jagged plate of mirror
     const plates = new Mesher()
@@ -114,13 +126,25 @@ export const mirror: TrackDef = {
       if (road.gap[i]) continue
       const p = road.samples[i]!, t = road.tangents[i]!, wd = road.widths[i]! + 6
       const yaw = Math.atan2(t.x, t.z)
+      // tipped to the slope of the road: a flat plate on a hill pokes up through it
+      const pitch = -Math.asin(THREE.MathUtils.clamp(t.y, -1, 1))
       const sh = new THREE.Shape()
       const n = 7, pts: THREE.Vector2[] = []
       for (let q = 0; q < n; q++) { const a = (q / n) * Math.PI * 2, r = 0.75 + Math.random() * 0.45; pts.push(new THREE.Vector2(Math.cos(a) * wd * 0.62 * r, Math.sin(a) * 15 * r)) }
       sh.setFromPoints(pts)
       const g = new THREE.ExtrudeGeometry(sh, { depth: 1.4, bevelEnabled: false })
       g.rotateX(Math.PI / 2)
-      plates.add(g, trs(p.x, p.y - 0.25, p.z, yaw, 1, 0, Math.atan(road.banks[i] ?? 0) * 0.9), 0xdfeaf4)
+      if (road === c && breaking(i)) {
+        // a shard that blows apart on the last lap: its own piece, so it can fly
+        const m = new THREE.Mesh(g, glass)
+        m.applyMatrix4(trs(p.x, p.y - 0.4, p.z, yaw, 1, pitch, Math.atan(road.banks[i] ?? 0) * 0.9))
+        m.add(new THREE.LineSegments(new THREE.EdgesGeometry(g, 40), new THREE.LineBasicMaterial({ color: new THREE.Color(1.6, 2.2, 2.8), toneMapped: false })))
+        m.userData['keep'] = true
+        root.add(m)
+        pieces.push(m)
+        continue
+      }
+      plates.add(g, trs(p.x, p.y - 0.4, p.z, yaw, 1, pitch, Math.atan(road.banks[i] ?? 0) * 0.9), 0xdfeaf4)
       // a splinter hanging under it
       if (i % 30 === 0) { const ch = 10 + Math.random() * 22, lat = (Math.random() - 0.5) * wd * 0.6, rt = road.rights[i]!; plates.add(new THREE.ConeGeometry(3 + Math.random() * 4, ch, 3 + Math.floor(Math.random() * 3)), trs(p.x + rt.x * lat, p.y - 1.8 - ch / 2, p.z + rt.z * lat, Math.random() * 6, 1, Math.PI), 0xc8d8e8) }
     }
@@ -133,7 +157,8 @@ export const mirror: TrackDef = {
 
     // ── the standing shard: a tall mirror on its edge beside the road, to ride along
     const a0 = c.track(POINTS[9]![0], POINTS[9]![2], 0, c.count, 60), a1 = c.track(POINTS[11]![0], POINTS[11]![2], 0, c.count, 58)
-    w.wallRides.push({ c, i0: a0, i1: a1, side: 1, h: 7 })
+    // (right over on its side on the standing mirror: fully sideways, not three-quarters)
+    w.wallRides.push({ c, i0: a0, i1: a1, side: 1, h: 7, tilt: Math.PI / 2 })
     for (let i = a0 - 4; i <= a1 + 4; i++) c.railR[i] = true
     const wall = new Mesher()
     for (let i = a0; i < a1; i += 3) {
@@ -191,6 +216,7 @@ export const mirror: TrackDef = {
     root.add(sheen)
 
     const worlds = otherWorlds(k)
+    const broken = breakReality(k, HOVER, pieces, glass, lake, sheen)
 
     // a few bright glints across the sky
     const glints: THREE.Mesh[] = []
@@ -217,6 +243,7 @@ export const mirror: TrackDef = {
       }
       for (const [q, m] of glints.entries()) m.scale.setScalar(0.5 + Math.abs(Math.sin(f.time * 2 + q)) * 1.4)
       worlds(f)
+      broken(f)
     })
   },
 }
@@ -341,5 +368,187 @@ function otherWorlds(k: BuildKit): (f: FrameInfo) => void {
       s.m.position.y = s.y + Math.sin(f.time * 0.25 + s.ph) * 8
       s.m.rotateY(f.dt * 0.01)
     }
+  }
+}
+
+/**
+ * Laps 2 and 3. On lap 2 the mirror lake rises up towards the road. When the
+ * last lap starts, reality breaks: a bang and a white flash, the shards under
+ * the hover and bare-glass stretches blow apart and fall, the road over the
+ * hover stretches is gone (you ride a lane of light there, and it pushes you
+ * on), and the start straight buckles into a zig-zag of glass ramps.
+ */
+function breakReality(k: BuildKit, hover: [number, number][], pieces: THREE.Mesh[], glass: THREE.Material, lake: THREE.Object3D, sheen: THREE.Object3D): (f: FrameInfo) => void {
+  const { circuit: c, world: w, root } = k
+  const inHover = (i: number): boolean => hover.some(([a, b]) => i >= a && i <= b)
+
+  // ── the shards that will fly: each gets a push outward, up and a tumble
+  const fly = pieces.map((m) => {
+    const out = new THREE.Vector3(m.position.x, 0, m.position.z).normalize()
+    return { m, home: m.matrix.clone(), v0: new THREE.Vector3(), v: new THREE.Vector3(out.x * (6 + Math.random() * 10), 6 + Math.random() * 10, out.z * (6 + Math.random() * 10)), spin: new THREE.Vector3(Math.random() * 3, Math.random() * 3, Math.random() * 3) }
+  })
+
+  // ── the lane of light where the road was: a ribbon over each hover stretch
+  const laneTex = canvasTexture(64, 256, (g, W, H) => {
+    g.fillStyle = 'rgba(0,0,0,0)'; g.clearRect(0, 0, W, H)
+    for (let y = 0; y < H; y += 32) {
+      const gr = g.createLinearGradient(0, y, 0, y + 32)
+      gr.addColorStop(0, 'rgba(180,230,255,0)'); gr.addColorStop(0.5, 'rgba(200,240,255,0.9)'); gr.addColorStop(1, 'rgba(180,230,255,0)')
+      g.fillStyle = gr; g.fillRect(0, y + 8, W, 16)
+    }
+    g.fillStyle = 'rgba(160,220,255,0.35)'; g.fillRect(0, 0, 4, H); g.fillRect(W - 4, 0, 4, H)
+  })
+  laneTex.wrapT = THREE.RepeatWrapping
+  const laneMat = new THREE.MeshBasicMaterial({ map: laneTex, color: new THREE.Color(1.4, 2.0, 2.6), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false })
+  const lanes: THREE.Mesh[] = []
+  for (const [a, b] of hover) {
+    const pos: number[] = [], uv: number[] = [], idx: number[] = []
+    let along = 0
+    for (let i = a; i <= b; i++) {
+      const p = c.samples[i]!, r = c.rights[i]!, half = c.widths[i]! / 2, bank = c.banks[i] ?? 0
+      for (const s of [-1, 1]) pos.push(p.x + r.x * half * s, p.y + 0.12 + s * half * bank, p.z + r.z * half * s)
+      uv.push(0, along / 14, 1, along / 14)
+      along += c.length / c.count
+      if (i < b) { const o = (i - a) * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2) }
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+    g.setIndex(idx)
+    const m = new THREE.Mesh(g, laneMat)
+    m.visible = false
+    m.userData['keep'] = true
+    m.renderOrder = 2
+    root.add(m)
+    lanes.push(m)
+  }
+  // the light carries you: a push along the road over the hover stretches
+  const push = hover.flatMap(([a, b]) => roadZones(k, c, a, b, 10))
+
+  // ── the zig-zag: glass ramps up and down along the start straight
+  const s0 = Math.floor(c.count * 0.012), s1 = s0 + Math.floor(c.count * 0.06)
+  const RISE = 2.1
+  const ramps: { pl: Platform; m: THREE.Object3D }[] = []
+  const edgeMat = new THREE.LineBasicMaterial({ color: new THREE.Color(1.8, 2.4, 3.0), toneMapped: false })
+  let up = true
+  for (let i = s0; i < s1;) {
+    const p = c.samples[i]!, t = c.tangents[i]!, step = Math.max(4, Math.round(14 / (c.length / c.count)))
+    const len = step * (c.length / c.count), half = c.widths[i]! / 2 - 0.5
+    const mid = c.samples[Math.min(c.count - 1, i + Math.floor(step / 2))]!
+    const yaw = Math.atan2(t.x, t.z)
+    const yb = p.y + (up ? 0.12 : RISE), yf = c.samples[i + step]!.y + (up ? RISE : 0.12)
+    const pl: Platform = { x: mid.x, z: mid.z, hx: half, hz: len / 2, cos: Math.cos(yaw), sin: Math.sin(yaw), y0: yb, y1: yf, vx: 0, vz: 0, live: false }
+    w.platforms.push(pl)
+    const geo = new THREE.BoxGeometry(half * 2, 0.5, Math.hypot(len, yf - yb))
+    const m = new THREE.Mesh(geo, glass)
+    m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat))
+    const pivot = new THREE.Group()
+    pivot.position.set(mid.x, (yb + yf) / 2 - 0.25, mid.z)
+    pivot.rotation.set(0, yaw, 0)
+    m.rotation.x = -Math.atan2(yf - yb, len)
+    pivot.add(m)
+    pivot.visible = false
+    pivot.userData['keep'] = true
+    root.add(pivot)
+    ramps.push({ pl, m: pivot })
+    up = !up
+    i += step
+  }
+
+  // ── the road mesh and its underside: drop the triangles over the hover stretches when it breaks
+  const undo: (() => void)[] = []
+  const cut = (): void => {
+    const keep = (x: number, y: number, z: number): boolean => {
+      for (const [a, b] of hover) for (let i = a; i <= b; i += 2) {
+        const p = c.samples[i]!
+        if ((p.x - x) ** 2 + (p.z - z) ** 2 < (c.widths[i]! / 2 + 2) ** 2 && Math.abs(p.y - y) < 4) return false
+      }
+      return true
+    }
+    root.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (!m.isMesh || o.userData['keep']) return
+      const g = m.geometry, pos = g.getAttribute('position')
+      if (!pos) return
+      const isRoad = !!g.getAttribute('aRoad') && pos.count === (c.count + 1) * 3
+      const isUnder = !g.index && !!g.getAttribute('color') && !g.getAttribute('uv')
+      if (!isRoad && !isUnder) return
+      if (isRoad) {
+        const along = g.getAttribute('aRoad'), src = g.index!.array, out: number[] = []
+        const was = Array.from(src)
+        undo.push(() => g.setIndex(was))
+        for (let q = 0; q < src.length; q += 3) {
+          const row = Math.round(along.getY(src[q]!) / 2)
+          if (!inHover(row % c.count)) out.push(src[q]!, src[q + 1]!, src[q + 2]!)
+        }
+        g.setIndex(out)
+        return
+      }
+      // the underside is loose triangles: hide the ones over a hover stretch
+      const arr = pos.array as Float32Array
+      const was = arr.slice()
+      undo.push(() => { arr.set(was); pos.needsUpdate = true })
+      for (let q = 0; q < pos.count; q += 3) {
+        const x = (arr[q * 3]! + arr[q * 3 + 3]! + arr[q * 3 + 6]!) / 3, y = (arr[q * 3 + 1]! + arr[q * 3 + 4]! + arr[q * 3 + 7]!) / 3, z = (arr[q * 3 + 2]! + arr[q * 3 + 5]! + arr[q * 3 + 8]!) / 3
+        if (keep(x, y, z)) continue
+        for (let v = 0; v < 9; v++) arr[q * 3 + v] = 0
+      }
+      pos.needsUpdate = true
+    })
+  }
+
+  for (const p of fly) p.v0.copy(p.v)
+  // a new race: put the world back together
+  const mend = (): void => {
+    for (const u of undo) u()
+    undo.length = 0
+    for (const p of fly) { p.m.position.setFromMatrixPosition(p.home); p.m.quaternion.setFromRotationMatrix(p.home); p.m.visible = true; p.v.copy(p.v0) }
+    for (const m of lanes) m.visible = false
+    for (const r of ramps) { r.m.visible = false; r.pl.live = false }
+    for (const z of push) z.z.on = false
+    laneMat.opacity = 0
+    broke = -1
+  }
+  let lakeY = -18, broke = -1, was = 1
+  return (f) => {
+    // a restart: the lake is back down at once
+    if (f.lap < was) lakeY = -18
+    was = f.lap
+    const last = f.totalLaps > 1 && f.lap >= f.totalLaps
+    if (broke >= 0 && !last) mend()
+    // the lake comes up to meet the road
+    const want = last ? 18 : f.lap >= 2 ? 8 : -18
+    lakeY += (want - lakeY) * Math.min(1, f.dt * 0.25)
+    lake.position.y = lakeY
+    sheen.position.y = lakeY + 0.2
+    ;(w as { sea: number }).sea = lakeY - 2
+    if (last && broke < 0) {
+      broke = f.time
+      k.flash(1, 1, 1, 1)
+      k.sfx('boom', 1)
+      k.sfx('thunder', 0.7)
+      cut()
+      for (const m of lanes) m.visible = true
+      for (const r of ramps) { r.m.visible = true; r.m.scale.set(1, 0.01, 1) }
+      for (const z of push) z.z.on = true
+    }
+    if (broke < 0) return
+    const t = f.time - broke
+    // the shards fly apart and fall away
+    for (const p of fly) {
+      if (!p.m.visible) continue
+      p.v.y -= 22 * f.dt
+      p.m.position.addScaledVector(p.v, f.dt)
+      p.m.rotation.x += p.spin.x * f.dt
+      p.m.rotation.z += p.spin.z * f.dt
+      if (t > 6) p.m.visible = false
+    }
+    // the ramps spring up out of the road, then hold
+    const rise = THREE.MathUtils.smoothstep(t, 0.2, 0.9)
+    for (const r of ramps) { r.m.scale.y = Math.max(0.01, rise); r.pl.live = rise > 0.9 }
+    // the lane of light fades in and runs
+    laneMat.opacity = Math.min(0.85, t * 0.8)
+    laneTex.offset.y = -f.time * 1.6
+    for (const z of push) { z.z.vx = z.fx * 9; z.z.vz = z.fz * 9 }
   }
 }

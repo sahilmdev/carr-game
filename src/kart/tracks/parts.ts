@@ -68,7 +68,7 @@ export function stands(_k: BuildKit, _from: number, _to: number, _side: number, 
 const SHOW_STANDS = false
 
 /** Chevron boards on the outside of sharp bends. */
-export function arrows(k: BuildKit, tint: number): void {
+export function arrows(k: BuildKit, tint: number, o: { bend?: number; out?: number; lift?: number } = {}): void {
   const { circuit: c, world: w, d } = k
   const n = c.count
   const tex = canvasTexture(256, 128, (g, W, H) => {
@@ -89,19 +89,23 @@ export function arrows(k: BuildKit, tint: number): void {
   for (let i = 0; i < n; i += 4) {
     const a = c.tangents[i]!, b = c.tangents[(i + 18) % n]!
     const cross = a.x * b.z - a.z * b.x
-    if (Math.abs(cross) < 0.28 || i - last < 34 || c.gap[i]) continue
+    // (only at bends sharp enough to need one)
+    if (Math.abs(cross) < (o.bend ?? 0.28) || i - last < 34 || c.gap[i]) continue
     const j = (i + 8) % n, p = c.samples[j]!, r = c.rights[j]!, t = c.tangents[j]!
     // no bend boards inside a tube or a tunnel: the wall itself is beside you
     if (c.tube[i] || c.tube[j] || c.tunnel[j]) continue
     const side = cross > 0 ? -1 : 1
-    const off = side * (c.widths[i]! / 2 + 5)
+    const off = side * (c.widths[i]! / 2 + 5 + (o.out ?? 0))
     const x = p.x + r.x * off, z = p.z + r.z * off
     if (d.roadGap(x, z) < 3.5) continue
     last = i
-    const y = c.raised[i] ? p.y + 0.5 : w.terrainAt(x, z)
+    // (never sunk into a bank or a snow wall that stands higher than the ground: stood on top of it)
+    const y = (c.raised[i] ? p.y + 0.5 : Math.max(w.terrainAt(x, z), p.y)) + (o.lift ?? 0)
+    // nothing grows in front of a board: trees and bushes keep their distance
+    if (!c.raised[i]) w.addPost(x, z, 3.2)
     const yaw = Math.atan2(-t.x, -t.z);
     (cross > 0 ? boards : flipped).push(trs(x, y + 2.3, z, yaw, new THREE.Vector3(6, 2.4, 1)))
-    for (const e of [-2, 2]) poles.box(0.14, 2.2, 0.14, x + t.z * e, y + 1.1, z - t.x * e, 0x3a3d46)
+    for (const e of [-2, 2]) poles.box(0.14, 2.2 + (o.lift ?? 0), 0.14, x + t.z * e, y + 1.1 - (o.lift ?? 0) / 2, z - t.x * e, 0x3a3d46)
   }
   const col = new THREE.Color(1.25, 1.25, 1.25)
   const face = new THREE.MeshBasicMaterial({ map: tex, color: col, toneMapped: false, side: THREE.DoubleSide })

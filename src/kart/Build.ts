@@ -272,10 +272,12 @@ function buildRoad(def: TrackDef, c: Circuit, root: THREE.Group, shared?: RoadCo
     // a twisting road keeps a thin edge: a deep one swells out like a hull as it turns over
     const d = c.roll[k] ? 0.3 : c.raised[k] ? 1.5 : 0.8
     const a1 = edge(c, k, -half, -d * 0.5), a2 = edge(c, k, -half + 1.2, -d), b2 = edge(c, k, half - 1.2, -d), b1 = edge(c, k, half, -d * 0.5)
+    // under a half-pipe the floor sits lower than its walls: the underside goes under the floor, not straight across above it
+    if (c.pipe[k]! > 0) { const cy = edge(c, k, 0, -d).y; a2.y = Math.min(a2.y, cy); b2.y = Math.min(b2.y, cy) }
     if (lift) for (const v of [a, b, a1, a2, b2, b1]) v.y += lift[k]!
     side.push(a.x, a.y, a.z, a1.x, a1.y, a1.z, a2.x, a2.y, a2.z, b2.x, b2.y, b2.z, b1.x, b1.y, b1.z, b.x, b.y, b.z)
     // a bridge shows concrete; a road on the ground shows earth where a hillside drops away under it
-    const tone = c.deck[k] === 2 ? 0x4a3524 : c.deck[k] === 3 ? 0xbfd8e6 : c.raised[k] && !nearGap(c, k) ? 0x8d9096 : earth
+    const tone = c.deck[k] === 2 ? 0x4a3524 : c.deck[k] === 3 ? 0xbfd8e6 : c.raised[k] && !nearGap(c, k) ? (def.road?.under ?? 0x8d9096) : earth
     const cc = new THREE.Color(tone)
     for (let q = 0; q < 6; q++) col.push(cc.r, cc.g, cc.b)
     if (i < last && !c.gap[k] && !inTube && !tuck[k] && !tuck[(k + 1) % n]) for (let q = 0; q < 5; q++) { const o = i * 6 + q; sideIdx.push(o, o + 6, o + 1, o + 1, o + 6, o + 7) }
@@ -320,7 +322,7 @@ function buildRoad(def: TrackDef, c: Circuit, root: THREE.Group, shared?: RoadCo
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad;\nvInfo = aInfo;')
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${ROAD_GLSL}`)
-      .replace('#include <map_fragment>', ROAD_MAP)
+      .replace('#include <map_fragment>', ROAD_MAP.replace('gRough = 0.45;', `gRough = ${(style.glassRough ?? 0.45).toFixed(3)};`))
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(gRough, 0.2, gWetMask);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += uSheen * pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 5.0) * (0.05 + gWetMask * 0.42);`)

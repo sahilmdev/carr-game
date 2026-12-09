@@ -226,7 +226,7 @@ export class Lobby {
 
   private tile(t: TrackInfo, onPick: () => void, selected: boolean): HTMLButtonElement {
     const b = document.createElement('button')
-    b.className = 'track-tile'
+    b.className = t.built ? 'track-tile' : 'track-tile soon'
     b.style.setProperty('--a', t.tint[0])
     b.style.setProperty('--b', t.tint[1])
     // a picture of the track, over its colours (they show if the picture is missing)
@@ -349,7 +349,6 @@ export class Lobby {
   }
 
   private startTrack(): void {
-    if (this.track.id === GRAND_TOUR.id) { this.host.startTour(); return }
     if (!this.track.built) { this.showNotice('Coming soon', `${this.track.name} is still being built.`); return }
     this.previewing = ''
     this.host.startTrack(this.track, this.laps, this.difficulty, this.mode === 'trial')

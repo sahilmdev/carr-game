@@ -99,7 +99,7 @@ export const bolt: TrackDef = {
     for (let i = 0; i < c.count; i++) if (c.gap[i]) for (let q = 1; q <= 26; q++) { const j = (i - q + c.count) % c.count; if (!c.gap[j]) fade[j] = Math.max(fade[j]!, 1 - q / 30) }
     const cut = { value: new THREE.Vector2(-9, -9) }
     boltRoad(k, c, 0, c.count, U, { value: 1 }, fade, true, cut)
-    for (let i = 0; i < c.count; i++) if (!c.gap[i] && !c.gap[(i + 1) % c.count] && !c.gap[(i - 1 + c.count) % c.count]) c.railL[i] = c.railR[i] = true
+    // (no barriers anywhere: the hardest track in the game, one slip and you're off the bolt)
     // open where the forks leave and rejoin, so you can take them
     for (const br of c.branches) for (const [a, b] of [[br.join!.from - 12, br.join!.from + 110], [br.join!.to - 110, br.join!.to + 12]] as const) for (let i = a; i <= b; i++) { const j = (i + c.count) % c.count; c.railL[j] = c.railR[j] = false }
     // the forks: they live, flicker, go out, and strike again
@@ -107,7 +107,6 @@ export const bolt: TrackDef = {
     const forks = c.all.filter((b) => b !== c && !isStrike(b)).map((br, q) => {
       const f = { value: 1 }
       const sparks = boltRoad(k, br, 0, br.count, U, f, null, false)
-      for (let i = 40; i < br.count - 40; i++) br.railL[i] = br.railR[i] = true
       return { br, f, sparks, off: q * 11 }
     })
     const storm2 = stormStrikes(k, c, c.all.filter((b) => b !== c && isStrike(b)), U, cut)
@@ -349,7 +348,6 @@ function stormStrikes(k: BuildKit, c: Circuit, branches: Circuit[], U: { uT: { v
   const lanes = branches.map((br) => {
     const fade = { value: 0 }
     const sparks = boltRoad(k, br, 0, br.count, U, fade, null, false)
-    for (let i = 40; i < br.count - 40; i++) br.railL[i] = br.railR[i] = true
     br.shut = true
     br.gap.fill(true)
     if (br.join) br.join.odds = 0

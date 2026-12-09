@@ -698,7 +698,7 @@ export class Racer {
     this.follow()
     car.mesh.position.copy(p)
     car.mesh.rotation.set(0, car.heading, 0)
-    car.mesh.rotateZ(wr.side * 1.3 * up)
+    car.mesh.rotateZ(wr.side * (wr.tilt ?? 1.3) * up)
     // steering away drops you off, but only when meant: held a moment, not a twitch
     const away = drive && (wr.side > 0 ? !!input.left && !input.right : !!input.right && !input.left)
     this.wallAway = away ? this.wallAway + dt : 0
@@ -880,6 +880,14 @@ export class Racer {
       return
     }
 
+    // hit while in a tube, a loop, on a wall or a swing: the spin-out runs its
+    // course here too (it used to never end, so the car shrugged the hit off
+    // and could neither use an item nor be hit again until it left)
+    if (this.spin > 0 && (this.looping || this.swingV || this.wallR || this.twistC || this.tubeC)) {
+      this.spin = Math.max(0, this.spin - dt)
+      car.scrubSpeed(Math.pow(0.4, dt))
+      drive = false
+    }
     if (this.looping) { this.stepLoop(dt, input, drive); return }
     if (this.swingV) { this.stepSwing(dt, input, drive); return }
     if (this.wallR) { this.stepWall(dt, input, drive); return }
@@ -1219,12 +1227,15 @@ export class Racer {
     // down off a viaduct with no way back up
     // (a long way down, a pit or a canyon floor, counts from further off: nobody drives out of those)
     const drop = sp.y - p.y
+    // (you, still driving about on solid ground a little below the road, are left to it: only a
+    // real pit, or sitting still down there, brings the drone)
     const below = !this.onRoad && !this.air && drop > 5 && Math.hypot(sp.x - p.x, sp.z - p.z) < (drop > 20 ? 150 : 60)
+      && (!this.isPlayer || drop > 20 || Math.abs(this.car.getSpeed()) < 3)
     this.low = below ? this.low + dt : 0
     // (in the air the road being followed lags behind the car: a long jump or
     // glide is not "far", only one that has gone on far too long)
     this.airT = this.air ? this.airT + dt : 0
-    const far = Math.hypot(sp.x - p.x, sp.z - p.z) > (this.gliding ? 260 : 150) && (!this.air || this.airT > 5)
+    const far = Math.hypot(sp.x - p.x, sp.z - p.z) > (this.gliding ? 260 : this.isPlayer ? 280 : 150) && (!this.air || this.airT > 5)
     // pushing against something and going nowhere (but not waiting at a gate on purpose)
     this.waiting -= dt
     // queued for a lift (a bridged gap just ahead): waiting, not stuck
@@ -1232,7 +1243,7 @@ export class Racer {
       const g = this.path.gap
       for (let k = 1; k <= 30; k++) if (g[this.pi + k]) { this.waiting = Math.max(this.waiting, 0.2); break }
     }
-    if (this.waiting > 0) { this.watchT = 0; this.watchAt = this.progress }
+    if (this.waiting > 0) { this.watchT = 0; this.watchAt = this.progress; this.watchPos.copy(p) }
     this.stuck = Math.abs(this.car.getSpeed()) < 1.5 && !this.isPlayer && this.spin <= 0 && this.waiting <= 0 ? this.stuck + dt : 0
     // shuffling about without getting anywhere: the drone lifts you out.
     // Rivals get six seconds; you get ten, in case you meant it.
@@ -1240,12 +1251,15 @@ export class Racer {
     // and it only put you back where you were); only when stranded off it.
     // Never mid-jump either.
     this.watchT += dt
-    if (this.air || (this.isPlayer && this.onRoad)) { this.watchT = 0; this.watchAt = this.progress }
+    if (this.air || (this.isPlayer && this.onRoad)) { this.watchT = 0; this.watchAt = this.progress; this.watchPos.copy(p) }
     if (this.watchT > (this.isPlayer ? 10 : 6)) {
       const moved = Math.abs(this.progress - this.watchAt)
+      // you are stuck only if the car itself has gone nowhere: driving about off the road is allowed
+      const roamed = Math.hypot(p.x - this.watchPos.x, p.z - this.watchPos.z)
       this.watchT = 0
       this.watchAt = this.progress
-      if (moved < (this.isPlayer ? 25 : 30) && !this.finished) { this.startRescue(true); return }
+      this.watchPos.copy(p)
+      if (moved < (this.isPlayer ? 25 : 30) && (!this.isPlayer || roamed < 12) && !this.finished) { this.startRescue(true); return }
     }
     // off the side of a bridge: nothing down there but a long fall. The drone
     // takes you as soon as you're clearly over the edge and dropping, not
@@ -1258,9 +1272,12 @@ export class Racer {
       for (let q = -40; q <= 40 && !jump; q += 2) { const j = this.pi + q; if (j >= 0 && j < this.path.count && this.path.gap[j]) jump = true }
       overEdge = !jump && lat > this.path.widths[this.pi]! / 2 + 2
     }
-    if (overEdge || drowned || lost || far || this.low > 1.4 || p.y < -80 || this.stuck > 3) this.startRescue()
+    // fallen well below a raised road (through a gap, or knocked off mid-jump): gone, no point watching the fall
+    const fallen = this.air && !this.gliding && this.path.raised[this.pi] && drop > 22 && this.vy < -8
+    if (overEdge || fallen || drowned || lost || far || this.low > 1.4 || p.y < -80 || this.stuck > 3) this.startRescue()
   }
   private airT = 0
+  private readonly watchPos = new THREE.Vector3()
 
   /** @param stranded stuck where it is (not fallen off): set down a little further on, not back */
   startRescue(stranded = false): void {
