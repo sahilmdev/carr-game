@@ -138,6 +138,10 @@ export class PostProcessing {
       samples: 12,
     })
     ao.blendIntensity = 0.85
+    // Fade out with distance: far off the fog should do the softening, and
+    // screen-space shading there only put dark smudges on distant walls.
+    ao.gtaoMaterial.defines['FRAGMENT_OUTPUT'] = 'vec4(vec3(mix(ao, 1.0, smoothstep(45.0, 120.0, -viewPos.z))), 1.)'
+    ao.gtaoMaterial.needsUpdate = true
     // AO is soft and low-frequency: half resolution looks the same at a
     // fraction of the cost.
     const fullSetSize = ao.setSize.bind(ao)

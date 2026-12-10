@@ -426,6 +426,12 @@ function drawPaints(): void {
 drawPaints()
 
 // ── Settings ──
+const QUALITY_NOTES = {
+  low: 'Lower resolution, less grass, no glow. Smoothest on weak laptops.',
+  medium: 'Full lighting with sharp shadows. Best for most laptops.',
+  high: 'Adds soft corner shading, sharper shadows, hills shading the road and more grass. Needs a graphics card.',
+  ultra: 'Everything on, drawn further off and kept sharp. For strong graphics cards.',
+}
 let settings: Settings = loadSettings()
 const settingsEl = $('settings')
 const volumeSlider = $('volume-slider') as HTMLInputElement
@@ -438,7 +444,8 @@ function renderSettings(): void {
   }
   volumeSlider.value = String(Math.round(settings.volume * 100))
   volumeValue.textContent = `${Math.round(settings.volume * 100)}%`
-  $('quality-note').textContent = ''
+  const tier = app.qualityTier(settings)
+  $('quality-note').textContent = (settings.quality === 'auto' ? `Auto picked ${tier.toUpperCase()} for this device. ` : '') + QUALITY_NOTES[tier]
 }
 function update(patch: Partial<Settings>): void {
   settings = { ...settings, ...patch }

@@ -60,6 +60,26 @@ const ROAD_GLSL = /* glsl */ `
   float gWetMask;
 `
 
+/** Wear on plain tarmac (left out with ?oldlook): patched repairs, fine cracks, skid marks into the bends. */
+const ROAD_WEAR = /* glsl */ `
+      {
+        // squares of newer, darker tarmac where the road was mended
+        vec2 cell = vec2(lat / 3.4, along / 12.0);
+        vec2 pf = abs(fract(cell) - 0.5);
+        float mended = step(0.9, aHash(floor(cell) + 7.0)) * smoothstep(0.5, 0.45, max(pf.x, pf.y));
+        c *= 1.0 - mended * 0.16;
+        // hairline cracks in older stretches
+        float cr = abs(aNoise(vec2(lat * 0.9, along * 0.33)) - 0.5);
+        float crack = smoothstep(0.014, 0.0, cr) * smoothstep(0.55, 0.78, aNoise(vec2(lat * 0.2 + 5.0, along * 0.05)));
+        c *= 1.0 - crack * 0.26 * (1.0 - mended);
+        // pairs of skid marks where karts slide wide into a bend
+        float bendy = smoothstep(0.6, 2.6, abs(vInfo.z)) * smoothstep(0.5, 0.68, aNoise(vec2(along * 0.018, 3.0)));
+        float skid = exp(-pow((abs(lat - vInfo.z - sin(along * 0.045) * 0.7) - 0.72) / 0.16, 2.0)) * bendy;
+        c *= 1.0 - skid * 0.32;
+        gRough -= mended * 0.06;
+      }
+`
+const OLD_ROAD = new URLSearchParams(location.search).has('oldlook')
 const ROAD_MAP = /* glsl */ `
   {
     float lat = vRoad.x, along = vRoad.y, half_ = vInfo.x, e = half_ - abs(lat);
@@ -322,14 +342,14 @@ function buildRoad(def: TrackDef, c: Circuit, root: THREE.Group, shared?: RoadCo
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = aRoad;\nvInfo = aInfo;')
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${ROAD_GLSL}`)
-      .replace('#include <map_fragment>', ROAD_MAP.replace('gRough = 0.45;', `gRough = ${(style.glassRough ?? 0.45).toFixed(3)};`))
+      .replace('#include <map_fragment>', ROAD_MAP.replace('gRough = 0.45;', `gRough = ${(style.glassRough ?? 0.45).toFixed(3)};`).replace('gRough = 0.9 - line * 0.14;', `gRough = 0.9 - line * 0.14;${OLD_ROAD ? '' : ROAD_WEAR}`))
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(gRough, 0.2, gWetMask);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += uSheen * pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 5.0) * (0.05 + gWetMask * 0.42);`)
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gMetal;')
       .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace('mapN.xy *= normalScale;', 'mapN.xy *= normalScale * gNorm;'))
   }
-  mat.customProgramCacheKey = () => 'kart-road'
+  mat.customProgramCacheKey = () => OLD_ROAD ? 'kart-road-old' : 'kart-road'
   const m = new THREE.Mesh(g, mat)
   m.receiveShadow = true
   root.add(m)
@@ -545,6 +565,36 @@ function buildStart(c: Circuit, root: THREE.Group): void {
   root.add(line)
 }
 
+/**
+ * Baked sky light for the ground: from each grid point, look out along eight
+ * directions and find the highest ground in the way; the more of the sky the
+ * hills hide, the darker that point. Gives valleys, gullies and the foot of
+ * every cliff the soft shade real bounce light would, for nothing per frame.
+ */
+function skyView(w: World): Float32Array {
+  const { nx, nz, cell } = w.gridSize, H = w.heights
+  const out = new Float32Array(nx * nz)
+  const steps = [4, 9, 16, 26, 40, 60, 90].map((m) => Math.max(1, Math.round(m / cell)))
+  const dirs = Array.from({ length: 8 }, (_, a) => [Math.cos((a / 8) * Math.PI * 2), Math.sin((a / 8) * Math.PI * 2)] as const)
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const h0 = H[j * nx + i]!
+    let open = 0
+    for (const [dx, dz] of dirs) {
+      let best = 0
+      for (const s of steps) {
+        const ii = Math.round(i + dx * s), jj = Math.round(j + dz * s)
+        if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) break
+        const t = (H[jj * nx + ii]! - h0) / (s * cell)
+        if (t > best) best = t
+      }
+      open += 1 - best / Math.sqrt(1 + best * best) // 1 - sin(horizon angle)
+    }
+    open /= 8
+    out[j * nx + i] = 0.42 + 0.58 * Math.pow(open, 1.6)
+  }
+  return out
+}
+
 function buildGround(def: TrackDef, w: World, root: THREE.Group): void {
   if (!def.terrain) return
   if (def.far !== undefined) {
@@ -567,6 +617,7 @@ function buildGround(def: TrackDef, w: World, root: THREE.Group): void {
     portals.push({ at: new THREE.Vector4(p.x, p.y, p.z, c.widths[i]! / 2), dir: new THREE.Vector2((t.x / l) * sg, (t.z / l) * sg) })
   }
   const mat = terrainMaterial(def.terrain, portals)
+  const sky = new URLSearchParams(location.search).has('oldlook') ? new Float32Array(w.heights.length).fill(1) : skyView(w)
   const col = new THREE.Color()
   const mix = [1, 0, 0, 0]
   const hidden = def.groundBelow ?? -1e9
@@ -585,7 +636,9 @@ function buildGround(def: TrackDef, w: World, root: THREE.Group): void {
       mix[0] = 1; mix[1] = mix[2] = mix[3] = 0
       col.setRGB(1, 1, 1)
       def.splat?.(x, z, h, slope, w.roadDist[gj * nx + gi]!, mix, col)
-      colr.set([col.r, col.g, col.b], k * 3)
+      // baked shade: hollows, gullies and cliff feet see less sky and are darker
+      const ao = sky[gj * nx + gi]!
+      colr.set([col.r * ao, col.g * ao, col.b * ao], k * 3)
       spl.set(mix, k * 4)
     }
     if (wet) continue // nothing here would be seen
@@ -605,6 +658,9 @@ function buildGround(def: TrackDef, w: World, root: THREE.Group): void {
     g.computeVertexNormals()
     const m = new THREE.Mesh(g, mat)
     m.receiveShadow = true
+    // hills and cliffs throw shade across the road
+    m.castShadow = !new URLSearchParams(location.search).has('oldlook')
+    m.userData['ground'] = true
     // the ground is never cut by the clean-up that clears props off the lanes:
     // a tall cliff triangle over a tunnel mouth went whole, leaving a notch
     // from the road to the top of the hill (the mouths have their own arch cut)

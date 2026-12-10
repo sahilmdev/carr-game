@@ -1,5 +1,5 @@
 /** Player settings, saved in the browser between sessions. */
-export type QualityLevel = 'auto' | 'low' | 'medium' | 'high'
+export type QualityLevel = 'auto' | 'low' | 'medium' | 'high' | 'ultra'
 export type CameraDistance = 'near' | 'normal' | 'far'
 
 export interface Settings {
@@ -25,7 +25,7 @@ export function loadSettings(): Settings {
     if (!raw) return { ...DEFAULT_SETTINGS }
     const s = JSON.parse(raw) as Partial<Settings>
     return {
-      quality: (['auto', 'low', 'medium', 'high'] as const).includes(s.quality as QualityLevel) ? s.quality! : DEFAULT_SETTINGS.quality,
+      quality: (['auto', 'low', 'medium', 'high', 'ultra'] as const).includes(s.quality as QualityLevel) ? s.quality! : DEFAULT_SETTINGS.quality,
       volume: typeof s.volume === 'number' ? Math.min(1, Math.max(0, s.volume)) : DEFAULT_SETTINGS.volume,
       motionBlur: typeof s.motionBlur === 'boolean' ? s.motionBlur : DEFAULT_SETTINGS.motionBlur,
       camera: (['near', 'normal', 'far'] as const).includes(s.camera as CameraDistance) ? s.camera! : DEFAULT_SETTINGS.camera,

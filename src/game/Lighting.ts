@@ -5,6 +5,7 @@ export interface LightRig {
   sun: THREE.DirectionalLight
   fill: THREE.DirectionalLight
   ambient: THREE.AmbientLight
+  far?: FarShadow
 }
 
 /** Half-size (m) of the shadow box that follows the camera. Smaller = sharper. */
@@ -48,6 +49,40 @@ export function setupLighting(scene: THREE.Scene, sunDir: THREE.Vector3, highQua
   return { hemi, sun, fill, ambient }
 }
 
+/**
+ * A second, wide and soft shadow from the same sun, so hills, cliffs and trees
+ * far down the road still cast shadows (the sharp one only covers the ground
+ * round the car). The sun's light is split between the two: close by both
+ * shadows land and the shade is full; further off only the wide one does, so
+ * distant shadows are a little lighter, which reads as haze. The game keeps
+ * setting `sun.intensity` as the whole sun; `followShadow` does the split.
+ */
+export interface FarShadow { light: THREE.DirectionalLight; whole: number; set: number; share: number }
+const FAR_RADIUS = 420
+
+export function addFarShadow(scene: THREE.Scene, rig: LightRig, mapSize = 2048, share = 0.35): FarShadow {
+  const light = new THREE.DirectionalLight(rig.sun.color, 0)
+  light.castShadow = true
+  light.shadow.mapSize.set(mapSize, mapSize)
+  const c = light.shadow.camera
+  c.near = 1; c.far = SHADOW_DISTANCE * 3
+  c.left = c.bottom = -FAR_RADIUS; c.right = c.top = FAR_RADIUS
+  light.shadow.bias = -0.0008
+  light.shadow.normalBias = 0.6
+  light.shadow.radius = 3
+  scene.add(light, light.target)
+  const far: FarShadow = { light, whole: rig.sun.intensity, set: -1, share }
+  rig.far = far
+  return far
+}
+
+/** Turn the wide shadow on or off (quality setting). */
+export function setFarShadow(rig: LightRig, on: boolean): void {
+  if (!rig.far) return
+  rig.far.light.visible = on
+  rig.far.set = -1 // re-split next frame
+}
+
 /** Change the shadow map resolution at runtime (quality setting). */
 export function setShadowMapSize(rig: LightRig, size: number): void {
   const s = rig.sun.shadow
@@ -81,6 +116,23 @@ export function followShadow(rig: LightRig, focus: THREE.Vector3, sunDir: THREE.
   sun.target.position.copy(_snapped)
   sun.target.updateMatrixWorld()
   sun.position.copy(_snapped).addScaledVector(sunDir, SHADOW_DISTANCE)
+  const far = rig.far
+  if (!far) return
+  // the game set a new whole-sun strength since last frame: take it as the whole
+  if (sun.intensity !== far.set) far.whole = sun.intensity
+  const on = far.light.visible && far.whole > 0.05
+  sun.intensity = far.whole * (on ? 1 - far.share : 1)
+  far.set = sun.intensity
+  far.light.intensity = on ? far.whole * far.share : 0
+  far.light.color.copy(sun.color)
+  far.light.castShadow = on
+  if (!on) return
+  const ft = (FAR_RADIUS * 2) / far.light.shadow.mapSize.x
+  const fr = Math.round(focus.dot(_right) / ft) * ft, fu = Math.round(focus.dot(_up) / ft) * ft
+  _snapped.copy(_right).multiplyScalar(fr).addScaledVector(_up, fu).addScaledVector(_fwd, f)
+  far.light.target.position.copy(_snapped)
+  far.light.target.updateMatrixWorld()
+  far.light.position.copy(_snapped).addScaledVector(sunDir, SHADOW_DISTANCE * 1.5)
 }
 
 /** Daytime rig (the lerp "from" pose). Sun color is overwritten from the sky/HDRI. */

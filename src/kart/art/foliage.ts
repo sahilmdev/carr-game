@@ -501,7 +501,8 @@ export interface ForestOpts {
 }
 
 const CELL = 170
-const NEAR = 170
+/** Set by the graphics setting: how far off trees keep full detail (m). */
+export const treeDetail = { near: 170 }
 // a cell switches back to far detail only once it is this much further off (no flicker at the edge)
 const HYST = 30
 const FAR = 1100
@@ -581,7 +582,7 @@ export function forest(k: BuildKit, species: Species, spots: THREE.Vector3[], o:
     if (++tick % 10) return
     const cx = f.camera.position.x, cz = f.camera.position.z
     for (const g of groups) {
-      const dist = Math.hypot(g.x - cx, g.z - cz), near = dist < (g.near[0]?.visible ? NEAR + HYST : NEAR)
+      const dist = Math.hypot(g.x - cx, g.z - cz), near = dist < (g.near[0]?.visible ? treeDetail.near + HYST : treeDetail.near)
       for (const o2 of g.near) o2.visible = near
       // past this the fog has most of them anyway: long laps would draw every tree
       for (const o2 of g.far) o2.visible = !near && dist < FAR
@@ -591,6 +592,7 @@ export function forest(k: BuildKit, species: Species, spots: THREE.Vector3[], o:
 
 // ── Grass ──
 
+const OLD_COVER = new URLSearchParams(location.search).has('oldlook')
 let grassTex: THREE.DataTexture | null = null
 function grassTexture(): THREE.DataTexture {
   grassTex ??= draw(256, (g, S, r) => {
@@ -649,6 +651,54 @@ function grassMaterial(): THREE.MeshStandardMaterial {
   return grassMat
 }
 
+/** Set by the graphics setting: share of grass drawn, and how far off it shows (m). */
+export const groundCover = { density: 0.62, reach: 170 }
+
+/** Wild flowers mixed into the grass, by biome (none where they would look wrong). */
+const FLOWERS: Partial<Record<Biome, number[]>> = {
+  temperate: [0xfff4e0, 0xf4d040, 0xb48ae0, 0xf08aa8],
+  coastal: [0xfff4e0, 0xf4d040, 0x8ab0f0],
+  fantasy: [0xf08ac8, 0xb48ae0, 0xfff4e0, 0x80d0f0],
+  tropical: [0xf05040, 0xf0a030, 0xf870b0],
+  urban: [0xfff4e0, 0xf4d040],
+}
+
+let flowerTex: THREE.DataTexture | null = null
+function flowerTexture(): THREE.DataTexture {
+  flowerTex ??= draw(128, (g, S, r) => {
+    for (let q = 0; q < 7; q++) {
+      const x = S * (0.12 + r() * 0.76), top = S * (0.08 + r() * 0.42), lean = (r() - 0.5) * 18
+      g.strokeStyle = 'rgb(70,120,50)'
+      g.lineWidth = 2.2
+      g.beginPath(); g.moveTo(x, S); g.quadraticCurveTo(x + lean * 0.4, (S + top) / 2, x + lean, top); g.stroke()
+      // white petals: the instance colour tints only these
+      const hx = x + lean, rad = 4 + r() * 4
+      g.fillStyle = 'rgb(250,250,250)'
+      for (let p = 0; p < 5; p++) { const a = p * 1.2566 + r() * 0.3; g.beginPath(); g.arc(hx + Math.cos(a) * rad * 0.7, top + Math.sin(a) * rad * 0.7, rad * 0.55, 0, 6.283); g.fill() }
+      g.fillStyle = 'rgb(200,160,40)'
+      g.beginPath(); g.arc(hx, top, rad * 0.35, 0, 6.283); g.fill()
+    }
+  }, 57)
+  return flowerTex
+}
+
+let flowerMat: THREE.MeshStandardMaterial | null = null
+function flowerMaterial(): THREE.MeshStandardMaterial {
+  if (flowerMat) return flowerMat
+  flowerMat = grassMaterial().clone()
+  flowerMat.map = flowerTexture()
+  const base = grassMaterial().onBeforeCompile
+  flowerMat.onBeforeCompile = (sh, r) => {
+    base.call(grassMaterial(), sh, r)
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nfloat gPetal;')
+      .replace('#include <map_fragment>', 'vec4 tx = texture2D(map, vMapUv);\ngPetal = smoothstep(0.6, 0.85, min(tx.r, min(tx.g, tx.b)));\ndiffuseColor *= tx;')
+      .replace('#include <color_fragment>', 'diffuseColor.rgb *= mix(vec3(0.75 + vColor.g * 0.25), vColor / max(max(vColor.r, vColor.g), max(vColor.b, 0.001)), gPetal);')
+  }
+  flowerMat.customProgramCacheKey = () => 'kart-flower'
+  return flowerMat
+}
+
 export interface GrassOpts {
   /** Grown inside something (a greenhouse dome): the biome check is skipped. */
   indoor?: boolean
@@ -669,12 +719,14 @@ export function grass(k: BuildKit, o: GrassOpts): void {
     if (rule.dry) o = { ...o, colors: rule.dry }
   }
   const { circuit: c, world: w, d } = k
-  const per = o.density ?? 3.2, reach = o.reach ?? 24, [h0, h1] = o.height ?? [0.6, 1.25]
+  // built at 1.6 times the track's count: the graphics setting trims it back (Medium shows the track's own)
+  const per = (o.density ?? 3.2) * (OLD_COVER ? 1 : 1.6), reach = o.reach ?? 24, [h0, h1] = o.height ?? [0.6, 1.25]
   const STRETCH = 45 // samples
   const cols = o.colors.map((x) => new THREE.Color(x))
-  const blocks: { m: THREE.InstancedMesh; x: number; z: number }[] = []
+  const blocks: { m: THREE.InstancedMesh; n: number; x: number; z: number }[] = []
+  const petals = OLD_COVER || o.indoor ? undefined : FLOWERS[k.track.biome]?.map((x) => new THREE.Color(x))
   for (let i0 = 0; i0 < c.count; i0 += STRETCH) {
-    const mats: THREE.Matrix4[] = [], tint: THREE.Color[] = []
+    const mats: THREE.Matrix4[] = [], tint: THREE.Color[] = [], fmats: THREE.Matrix4[] = [], ftint: THREE.Color[] = []
     const n = Math.round(per * STRETCH * 2)
     for (let q = 0; q < n; q++) {
       const i = (i0 + Math.floor(d.rand() * STRETCH)) % c.count
@@ -692,6 +744,12 @@ export function grass(k: BuildKit, o: GrassOpts): void {
       // (set on the lower of the ways the ground mesh can be cut: on a bank the plain
       // blend stood tufts in mid-air above the drawn ground)
       const m = new THREE.Matrix4().compose(new THREE.Vector3(x, w.terrainLow(x, z) - 0.06, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), d.rand() * 6.28), new THREE.Vector3(s * 1.1, s, s * 1.1))
+      // one in nine near the road is a clump of flowers instead
+      if (petals && u < 0.6 && d.rand() < 0.16) {
+        fmats.push(m.clone().scale(new THREE.Vector3(0.9, 0.85, 0.9)))
+        ftint.push(petals[Math.floor(d.rand() * petals.length)]!)
+        continue
+      }
       mats.push(m)
       tint.push(cols[Math.floor(d.rand() * cols.length)]!.clone().offsetHSL(0, 0, (d.rand() - 0.5) * 0.06))
     }
@@ -700,12 +758,21 @@ export function grass(k: BuildKit, o: GrassOpts): void {
     m.userData['shared'] = true
     m.receiveShadow = true
     const mid = c.samples[(i0 + 22) % c.count]!
-    blocks.push({ m, x: mid.x, z: mid.z })
+    blocks.push({ m, n: mats.length, x: mid.x, z: mid.z })
+    if (fmats.length) {
+      const fm = d.instanced(tuftGeometry(), flowerMaterial(), fmats, false, ftint)
+      fm.userData['shared'] = true
+      fm.receiveShadow = true
+      blocks.push({ m: fm, n: fmats.length, x: mid.x, z: mid.z })
+    }
   }
   let tick = 0
   k.onFrame((f) => {
     if (++tick % 12) return
     const cx = f.camera.position.x, cz = f.camera.position.z
-    for (const b of blocks) b.m.visible = Math.hypot(b.x - cx, b.z - cz) < 170
+    for (const b of blocks) {
+      b.m.visible = Math.hypot(b.x - cx, b.z - cz) < groundCover.reach
+      b.m.count = Math.max(1, Math.round(b.n * groundCover.density))
+    }
   })
 }

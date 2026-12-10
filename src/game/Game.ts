@@ -442,7 +442,8 @@ export class Game {
    * anti-aliasing, bloom), volume, motion blur and camera distance.
    */
   applySettings(s: Settings): void {
-    const tier = s.quality === 'auto' ? this.autoTier : s.quality
+    // (the old game has no ultra: it runs as high)
+    const tier = s.quality === 'auto' ? this.autoTier : s.quality === 'ultra' ? 'high' : s.quality
     this.activeTier = tier
     const dpr = window.devicePixelRatio || 1
     const r = this.gfx.renderer

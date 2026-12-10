@@ -11,7 +11,10 @@ import { CarFx } from '../game/CarFx'
 import { ScreenShake } from '../game/ScreenShake'
 import { GameAudio } from '../game/Audio'
 import { SkySystem } from '../game/Sky'
-import { setupLighting, followShadow, setShadowMapSize, DAY_RIG, type LightRig } from '../game/Lighting'
+import { contactShade } from './art/contact'
+import { groundCover, treeDetail } from './art/foliage'
+const OLD_LOOK = new URLSearchParams(location.search).has('oldlook')
+import { setupLighting, followShadow, setShadowMapSize, addFarShadow, setFarShadow, DAY_RIG, type LightRig } from '../game/Lighting'
 import { setMaxAnisotropy } from '../game/Textures'
 import { AssetLoader } from '../game/AssetLoader'
 import { RadarMap } from '../ui/RadarMap'
@@ -169,6 +172,8 @@ export class KartApp {
     setMaxAnisotropy(Math.min(8, this.gfx.renderer.capabilities.getMaxAnisotropy()))
     this.sky = new SkySystem(this.gfx.renderer, this.gfx.scene)
     this.lights = setupLighting(this.gfx.scene, this.sky.sunDir, hq)
+    // (?oldlook: the lighting as it was before the graphics upgrade, to compare)
+    if (!OLD_LOOK) addFarShadow(this.gfx.scene, this.lights, this.integrated ? 1024 : 2048)
     this.effects = new SpeedEffects(this.gfx.scene)
     this.car.canReverse = true
     this.car.earnNitro = true
@@ -185,13 +190,23 @@ export class KartApp {
   }
 
   applySettings(s: Settings): void {
-    const low = s.quality === 'low', high = s.quality === 'high'
+    const tier = this.qualityTier(s)
+    const low = tier === 'low', ultra = tier === 'ultra', high = tier === 'high' || ultra
     const dpr = window.devicePixelRatio || 1
     this.maxRatio = low ? Math.min(dpr, 1) * 0.8 : Math.min(dpr, high ? 2 : this.integrated ? 1 : 1.4)
-    this.minRatio = low ? 0.6 : 0.7
+    // ultra holds its sharpness: the resolution fitter may only shave a little off
+    this.minRatio = low ? 0.6 : ultra ? 0.85 : 0.7
     this.gfx.renderer.setPixelRatio(this.maxRatio)
     setShadowMapSize(this.lights, low ? 1024 : high ? 4096 : 2048)
-    this.post.setOptions({ ao: false, smaa: high, bloom: !low })
+    setFarShadow(this.lights, !low)
+    // hills throwing shade on the road: the ground is big, so only where the GPU has room
+    this.groundShadows = !OLD_LOOK && (high || (!low && !this.integrated))
+    this.setGroundShadows()
+    this.post.setOptions({ ao: high || (!low && !this.integrated), smaa: high, bloom: !low })
+    // grass and flowers: how much is drawn and how far off; trees: how far they keep full detail
+    groundCover.density = OLD_LOOK ? 1 : low ? 0.3 : ultra ? 1 : high ? 0.82 : this.integrated ? 0.55 : 0.62
+    groundCover.reach = low ? 110 : ultra ? 280 : high ? 210 : 170
+    treeDetail.near = low ? 120 : ultra ? 300 : high ? 220 : 170
     this.onResize()
     this.post.setMotionBlur(s.motionBlur)
     // ?mute in the address (automated test runs): silent whatever the settings say
@@ -199,6 +214,11 @@ export class KartApp {
     this.audio.setVolume(vol)
     this.music.setVolume(vol)
     this.chase.setDistanceScale(s.camera === 'near' ? 0.8 : s.camera === 'far' ? 1.25 : 1)
+  }
+
+  /** The level actually used: Auto picks Medium on built-in graphics, High on a graphics card. */
+  qualityTier(s: Settings): 'low' | 'medium' | 'high' | 'ultra' {
+    return s.quality === 'auto' ? (this.integrated ? 'medium' : 'high') : s.quality
   }
 
   /** Holds the frame rate by trading resolution, a step at a time. */
@@ -348,6 +368,9 @@ export class KartApp {
     await d.ready()
     this.tidy = tidyProps(this.root, circuit, world)
     this.carved = carveRoads(this.root, circuit, world)
+    // soft baked shade where trees and rocks meet the ground (after the clean-up, so props it removed leave none)
+    if (!OLD_LOOK) contactShade(this.root, world)
+    this.setGroundShadows()
     // shortcuts: quicker, but guarded by swinging booms
     // (only where a track asks for them: the barrier arms read as junk on the road)
     if (def.booms === true) shortcutRisk(this.root, circuit, world, (fn) => { if (ticket === this.loadTicket) this.frames.push(fn) })
@@ -373,7 +396,8 @@ export class KartApp {
   private rollWeather(def: TrackDef, road: { wet: { value: number } }): void {
     this.weatherNow = null
     const opts = def.weather
-    if (!opts?.length || this.rand() > 0.35) return
+    // (?noweather: test runs, so shots of the same spot can be compared)
+    if (!opts?.length || this.rand() > 0.35 || new URLSearchParams(location.search).has('noweather')) return
     const w = opts[Math.floor(this.rand() * opts.length)]!
     this.weatherNow = w
     const fog = this.gfx.scene.fog as THREE.FogExp2
@@ -430,10 +454,13 @@ export class KartApp {
     atmos.tint.x = sky.sunColor.r * 1.05 + 0.1; atmos.tint.y = sky.sunColor.g * 0.95 + 0.08; atmos.tint.z = sky.sunColor.b * 0.8 + 0.06
     const L = this.lights
     L.sun.color.copy(sky.sunColor)
-    L.sun.intensity = DAY_RIG.sunIntensity * sky.sunStrength * (l.sun ?? 1)
-    L.hemi.intensity = DAY_RIG.hemiIntensity * sky.ambientScale * (l.hemi ?? 1)
+    // By day, more of the light comes from the sun and less from the flat sky
+    // fill: lit and shaded sides differ, so shapes read and shadows mean something
+    const day = l.tod !== 'night' && !l.rain && !OLD_LOOK, key = day ? 1.2 : 1, fillK = day ? 0.7 : 1
+    L.sun.intensity = DAY_RIG.sunIntensity * sky.sunStrength * (l.sun ?? 1) * key
+    L.hemi.intensity = DAY_RIG.hemiIntensity * sky.ambientScale * (l.hemi ?? 1) * (day ? 0.6 : 1)
     r.toneMappingExposure = l.exposure ?? 1
-    this.gfx.scene.environmentIntensity = sky.envIntensity * (l.env ?? 1)
+    this.gfx.scene.environmentIntensity = sky.envIntensity * (l.env ?? 1) * fillK
     this.baseLight = [L.sun.intensity, L.hemi.intensity, this.gfx.scene.environmentIntensity]
     // (threshold above white paint in full sun: only lamps, lava, neon and the sun glow)
     this.post.setBloom(l.bloom ?? 0.3, 1.25)
@@ -444,6 +471,13 @@ export class KartApp {
   }
 
   private baseLight: [number, number, number] = [1, 1, 1]
+  private groundShadows = true
+  private setGroundShadows(): void {
+    this.root.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (m.isMesh && m.userData['ground']) m.castShadow = this.groundShadows
+    })
+  }
   private toGrid(): void {
     const c = this.circuit!, w = this.world!
     if (!this.player) this.player = new Racer(this.car, 'You', true, w, c)

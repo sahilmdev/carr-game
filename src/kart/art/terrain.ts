@@ -34,7 +34,11 @@ export interface TerrainStyle {
   /** Colour multiplied over each layer. */
   tints?: [number, number, number, number]
   roughness?: number
+  /** How much of the top layer settles on rock ledges (0 to 1, default 0.85). */
+  cover?: number
 }
+
+const OLD = new URLSearchParams(location.search).has('oldlook')
 
 /**
  * Photo textures blended per pixel: each layer sampled at two scales so it
@@ -94,15 +98,30 @@ export function terrainMaterial(style: TerrainStyle, portals: { at: THREE.Vector
           vec3 Nw = normalize(vTn);
           float n = vMacro;
           float fine = aNoise(vTw.xz * 0.6);
-          vec4 w = vSplat * (0.75 + vec4(n, fine, 1.0 - n, 1.0 - fine) * 0.6);
-          w = pow(max(w, 0.0), vec4(3.0));
-          gW = w / max(dot(w, vec4(1.0)), 0.0001);
           // rock is seen from the side on steep ground, not stretched from above
           gRock = Nw.y > 0.72 ? vTw.xz : (abs(Nw.x) > abs(Nw.z) ? vTw.zy : vTw.xy);
-          vec3 c = twoScale(tL0, vTw.xz * uTile.x, n) * uTints[0] * gW.x
-                 + twoScale(tL1, vTw.xz * uTile.y, n) * uTints[1] * gW.y
-                 + twoScale(tL2, gRock * uTile.z, n) * uTints[2] * gW.z
-                 + twoScale(tL3, vTw.xz * uTile.w, n) * uTints[3] * gW.w;
+          vec3 r0 = twoScale(tL0, vTw.xz * uTile.x, n), r1 = twoScale(tL1, vTw.xz * uTile.y, n), r3 = twoScale(tL3, vTw.xz * uTile.w, n);
+          ${OLD ? 'vec3 r2 = twoScale(tL2, gRock * uTile.z, n);' : `
+          // three projections blended by the slope: no seam where a cliff meets its top
+          vec3 bw = pow(abs(Nw), vec3(4.0)); bw /= dot(bw, vec3(1.0));
+          vec3 r2 = texture2D(tL2, vTw.zy * uTile.z).rgb * bw.x + twoScale(tL2, vTw.xz * uTile.z, n) * bw.y + texture2D(tL2, vTw.xy * uTile.z).rgb * bw.z;`}
+          vec4 w = vSplat * (0.75 + vec4(n, fine, 1.0 - n, 1.0 - fine) * 0.6);
+          ${OLD ? '' : `
+          // each layer's own relief decides where it wins: sand fills the cracks
+          // between stones rather than fading over them like a smear
+          vec3 L = vec3(0.3, 0.55, 0.15);
+          w *= 0.45 + vec4(dot(r0, L), dot(r1, L), dot(r2, L), dot(r3, L)) * 1.1;`}
+          w = pow(max(w, 0.0), vec4(${OLD ? '3.0' : '4.0'}));
+          gW = w / max(dot(w, vec4(1.0)), 0.0001);
+          vec3 c = r0 * uTints[0] * gW.x + r1 * uTints[1] * gW.y + r2 * uTints[2] * gW.z + r3 * uTints[3] * gW.w;
+          ${OLD ? '' : `
+          // the top layer (grass, sand, snow) settles on the ledges of a rock face
+          float ly = Nw.y + (fine - 0.5) * 0.3 + (n - 0.5) * 0.2;
+          // (sloped ledges only: rock a track lays on flat ground stays rock)
+          float ledge = smoothstep(0.5, 0.74, ly) * smoothstep(0.99, 0.9, Nw.y) * gW.z * ${(style.cover ?? 0.85).toFixed(2)};
+          c = mix(c, r0 * uTints[0], ledge);
+          // and the foot of a cliff gathers darker, damper ground
+          c *= 1.0 - (1.0 - Nw.y) * gW.z * 0.18;`}
           diffuseColor.rgb *= c * (0.84 + n * 0.32);
         }`)
       .replace('#include <normal_fragment_maps>', `
@@ -116,7 +135,7 @@ export function terrainMaterial(style: TerrainStyle, portals: { at: THREE.Vector
           normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz);
         }`)
   }
-  mat.customProgramCacheKey = () => `kart-terrain-${style.layers.join()}-p${P.length}-${style.portalDepth ?? 10}`
+  mat.customProgramCacheKey = () => `kart-terrain${OLD ? '-old' : ''}-${style.cover ?? ''}-${style.layers.join()}-p${P.length}-${style.portalDepth ?? 10}`
   return mat
 }
 
@@ -126,7 +145,7 @@ export function terrainMaterial(style: TerrainStyle, portals: { at: THREE.Vector
  */
 export function mountainRing(root: THREE.Group, cx: number, cz: number, o: { inner: number; outer: number; height: number; base?: number; rock: number; snow?: number; snowLine?: number; seed?: number }): void {
   const A = 640, R = 34
-  const pos = new Float32Array((A + 1) * (R + 1) * 3), col = new Float32Array((A + 1) * (R + 1) * 3)
+  const pos = new Float32Array((A + 1) * (R + 1) * 3), col = new Float32Array((A + 1) * (R + 1) * 3), snowAt = new Float32Array((A + 1) * (R + 1))
   const rock = new THREE.Color(o.rock), snow = new THREE.Color(o.snow ?? 0xffffff), c = new THREE.Color()
   const seed = o.seed ?? 3, base = o.base ?? -20
   for (let a = 0; a <= A; a++) for (let r = 0; r <= R; r++) {
@@ -142,7 +161,7 @@ export function mountainRing(root: THREE.Group, cx: number, cz: number, o: { inn
     const hN = (h - base) / o.height
     c.copy(rock).multiplyScalar(0.55 + ridge * 0.7 + (((a * 7 + r * 13) % 5) / 5 - 0.5) * 0.06)
     const line = o.snowLine ?? 0.55
-    if (o.snow !== undefined) c.lerp(snow, THREE.MathUtils.smoothstep(hN + (ridge - 0.5) * 0.25, line, line + 0.14))
+    if (o.snow !== undefined) { const sn = THREE.MathUtils.smoothstep(hN + (ridge - 0.5) * 0.25, line, line + 0.14); c.lerp(snow, sn); snowAt[k] = sn }
     col.set([c.r, c.g, c.b], k * 3)
   }
   const idx: number[] = []
@@ -154,8 +173,35 @@ export function mountainRing(root: THREE.Group, cx: number, cz: number, o: { inn
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
   g.setAttribute('color', new THREE.BufferAttribute(col, 3))
   g.setIndex(idx)
+  g.setAttribute('aSnow', new THREE.BufferAttribute(snowAt, 1))
   g.computeVertexNormals()
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }))
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide })
+  if (!OLD) {
+    // real rock grain at mountain scale, and bare rock showing through the snow on steep faces
+    const tex = layerSet('rock_pitted_mossy').map, rockCol = new THREE.Color(o.rock)
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms['tR'] = { value: tex }
+      sh.uniforms['uRock'] = { value: rockCol }
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aSnow;\nvarying float vSnow;\nvarying vec3 vTw;\nvarying vec3 vTn;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSnow = aSnow;\nvTw = position;\nvTn = normal;')
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D tR;\nuniform vec3 uRock;\nvarying float vSnow;\nvarying vec3 vTw;\nvarying vec3 vTn;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          {
+            vec3 Nw = normalize(vTn);
+            vec3 bw = pow(abs(Nw), vec3(4.0)); bw /= dot(bw, vec3(1.0));
+            vec3 L = vec3(0.3, 0.55, 0.15);
+            float t = dot(texture2D(tR, vTw.zy / 70.0).rgb, L) * bw.x + dot(texture2D(tR, vTw.xz / 70.0).rgb, L) * bw.y + dot(texture2D(tR, vTw.xy / 70.0).rgb, L) * bw.z;
+            float t2 = dot(texture2D(tR, vTw.xz / 17.0 + 0.3).rgb, L);
+            float steep = smoothstep(0.8, 0.5, Nw.y + (t - 0.45) * 0.5);
+            diffuseColor.rgb = mix(diffuseColor.rgb, uRock * (0.45 + t * 0.7), steep * vSnow * 0.85);
+            diffuseColor.rgb *= 0.62 + t * 0.62 + (t2 - 0.45) * 0.25;
+          }`)
+    }
+    mat.customProgramCacheKey = () => 'kart-ring'
+  }
+  const m = new THREE.Mesh(g, mat)
   m.frustumCulled = false
   root.add(m)
 }

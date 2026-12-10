@@ -315,7 +315,7 @@ function renderSettings(): void {
   }
   volumeSlider.value = String(Math.round(settings.volume * 100))
   volumeValue.textContent = `${Math.round(settings.volume * 100)}%`
-  const tier = settings.quality === 'auto' ? game.autoTier : settings.quality
+  const tier = settings.quality === 'auto' ? game.autoTier : settings.quality === 'ultra' ? 'high' : settings.quality
   qualityNote.textContent = (settings.quality === 'auto' ? `Auto picked ${tier.toUpperCase()} for this device. ` : '') + QUALITY_NOTES[tier]
 }
 
